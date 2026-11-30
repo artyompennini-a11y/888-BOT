@@ -1,4 +1,5 @@
 // Plugin by elixir & punisher
+import { randomBytes } from 'node:crypto'
 import {
   ROLES,
   resolveRole,
@@ -20,6 +21,14 @@ function formatDate(ts = Date.now()) {
     hour: '2-digit',
     minute: '2-digit'
   }).format(new Date(ts))
+}
+
+function createReportId(reports) {
+  let id
+  do {
+    id = `D${Date.now().toString(36).toUpperCase()}${randomBytes(2).toString('hex').toUpperCase()}`
+  } while (reports[id])
+  return id
 }
 
 let handler = async (m, { conn, text, command, usedPrefix, isOwner, isROwner, isAdmin, isMods, participants }) => {
@@ -46,6 +55,12 @@ let handler = async (m, { conn, text, command, usedPrefix, isOwner, isROwner, is
     return conn.reply(m.chat, '📝 Il motivo è *obbligatorio*: aggiungi una motivazione valida dopo la menzione.', m)
   }
 
+  if (!global.db?.data) {
+    return conn.reply(m.chat, '❌ Archivio denunce non disponibile. Riprova più tardi.', m)
+  }
+  const reports = global.db.data.moderationReports ??= {}
+  const reportId = createReportId(reports)
+
   const targetRole = resolveRoleOfJid(conn, m.chat, target, participants)
   const targetNum = String(target).split('@')[0]
 
@@ -66,6 +81,8 @@ let handler = async (m, { conn, text, command, usedPrefix, isOwner, isROwner, is
 
   const report =
     `🚨 *DENUNCIA MODERAZIONE* 🚨\n\n` +
+    `🆔 *Pratica:* \`${reportId}\`\n` +
+    `📌 *Stato:* Aperta\n\n` +
     `👮 *Segnalato da:* @${m.sender.split('@')[0]} ${roleLabel(role)}\n` +
     `👤 *Utente segnalato:* @${targetNum} ${roleLabel(targetRole)}\n` +
     `📞 *Contatto:* wa.me/${targetNum}\n\n` +
@@ -87,6 +104,21 @@ let handler = async (m, { conn, text, command, usedPrefix, isOwner, isROwner, is
       return conn.reply(m.chat, '❌ Impossibile recapitare la denuncia al gruppo staff. Verifica il link in ticket.js.', m)
     }
 
+    const now = Date.now()
+    reports[reportId] = {
+      id: reportId,
+      status: 'aperta',
+      reporter: m.sender,
+      target,
+      chat: m.chat,
+      chatName,
+      reason,
+      createdAt: now,
+      updatedAt: now,
+      history: [{ status: 'aperta', actor: m.sender, at: now, note: '' }]
+    }
+    global.markDbDirty?.()
+
     recordAction({
       chat: m.chat,
       actor: m.sender,
@@ -99,7 +131,7 @@ let handler = async (m, { conn, text, command, usedPrefix, isOwner, isROwner, is
 
     return conn.sendMessage(m.chat, {
       text:
-        `✅ *Denuncia inviata allo staff*\n` +
+        `✅ *Denuncia inviata allo staff*\n🆔 Pratica: \`${reportId}\`\n` +
         `👤 Utente segnalato: @${targetNum}\n` +
         `📝 Motivo: ${reason}\n` +
         `📨 Destinazione: gruppo staff 888`,
@@ -118,3 +150,4 @@ handler.group = true
 handler.mods = true
 
 export default handler
+

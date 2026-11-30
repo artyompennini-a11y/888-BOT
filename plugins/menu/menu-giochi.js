@@ -104,6 +104,10 @@ Intrattenimento & Funzioni Community
 🔧 *Strumenti & Utility*
 • ${prefix}removebg
 • ${prefix}calendario
+• ${prefix}evento crea <AAAA-MM-GG> <HH:mm> <titolo>
+• ${prefix}evento lista
+• ${prefix}evento partecipo|forse|no <id>
+• ${prefix}evento annulla <id>
 • ${prefix}screen
 • ${prefix}emojimix
 • ${prefix}setig

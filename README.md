@@ -7,6 +7,10 @@
 </h1>
 
 <p align="center">
+  <img src="media/888bot.gif" width="540" alt="888 BOT"/>
+</p>
+
+<p align="center">
   <img src="https://img.shields.io/badge/Versione-1.5-3da5ff?style=flat-square&logo=semanticrelease&logoColor=white"/>
   <img src="https://img.shields.io/badge/Licenza-Apache--2.0-111?style=flat-square&logo=apache&logoColor=ff6b9d"/>
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A5_20.2-339933?style=flat-square&logo=nodedotjs&logoColor=white"/>
@@ -71,7 +75,7 @@
   <img src="https://img.shields.io/badge/4-3da5ff?style=for-the-badge&logo=users&logoColor=white" height="28"/><br/><sub><b>Staff</b></sub>
 </td>
 <td align="center" width="140">
-  <img src="https://img.shields.io/badge/1.4-b04dff?style=for-the-badge&logo=semanticrelease&logoColor=white" height="28"/><br/><sub><b>Versione</b></sub>
+  <img src="https://img.shields.io/badge/1.5-b04dff?style=for-the-badge&logo=semanticrelease&logoColor=white" height="28"/><br/><sub><b>Versione</b></sub>
 </td>
 </tr>
 </table>

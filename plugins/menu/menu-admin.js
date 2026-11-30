@@ -34,6 +34,8 @@ Privilegi Amministratore
 • ${prefix}banuser @user [durata] (mod: max 15 min) 
 • ${prefix}unbanuser @user (mod: solo temporanei) 
 • ${prefix}denuncia @user motivo 
+• ${prefix}denuncialist (gruppo staff)
+• ${prefix}denunciastato <id> <aperta|lavorazione|risolta|respinta> [nota] (gruppo staff)
 • ${prefix}modstats 
 • ${prefix}unwarnlink 
 • ${prefix}freezegp 
@@ -83,6 +85,6 @@ Privilegi Amministratore
 
 handler.help = ["admin"]
 handler.tags = ["menu"]
-handler.command = /^(admin|visualizzaadmin|menuadmin)$/i
+handler.command = /^(admin|menuadmin)$/i
 
 export default handler

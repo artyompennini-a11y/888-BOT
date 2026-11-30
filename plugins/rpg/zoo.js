@@ -1,3 +1,5 @@
+//PLUGIN BY PUNISHER 
+
 import { screenshot, browserlessAvailable } from '../../lib/browserless.js'
 
 const VALUTA = '888COIN'

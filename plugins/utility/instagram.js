@@ -39,7 +39,6 @@ let handler = async (m, { conn, args }) => {
     )
   }
 
-  // PROFILO — 888
   if (cmd === "profilo") {
     const username = args[1]?.replace("@", "")
     if (!username) return m.reply("❌ Specifica un utente.\nEsempio: .instagram profilo @cristiano")
@@ -79,7 +78,6 @@ let handler = async (m, { conn, args }) => {
     return
   }
 
-  // POST — 888
   if (cmd === "post") {
     const username = args[1]?.replace("@", "")
     if (!username) return m.reply("❌ Specifica un utente.\nEsempio: .instagram post @cristiano")
@@ -120,7 +118,6 @@ let handler = async (m, { conn, args }) => {
     return
   }
 
-  // STORIE — 888
   if (cmd === "storie") {
     const username = args[1]?.replace("@", "")
     if (!username) return m.reply("❌ Specifica un utente.\nEsempio: .instagram storie @cristiano")

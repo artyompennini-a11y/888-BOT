@@ -4,7 +4,7 @@ import fetch from 'node-fetch'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
-import { execFile } from 'child_process'
+import { exec } from 'child_process'
 import yts from 'yt-search'
 import axios from 'axios'
 import { fileTypeFromBuffer } from 'file-type'
@@ -29,57 +29,8 @@ if (fs.existsSync(DB_PATH)) {
   }
 }
 
-// Scrittura asincrona e raggruppata: piu' modifiche ravvicinate = un solo salvataggio.
-let saveTimer = null
 function saveDB() {
-  clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    fs.promises
-      .writeFile(DB_PATH, JSON.stringify(db, null, 2))
-      .catch((e) => console.error('[cur] salvataggio db fallito:', e.message))
-  }, 300)
-}
-
-// Cache in memoria con scadenza e dimensione massima.
-function makeCache(max, ttl) {
-  const map = new Map()
-  return {
-    get(key) {
-      const entry = map.get(key)
-      if (!entry) return undefined
-      if (entry.exp < Date.now()) {
-        map.delete(key)
-        return undefined
-      }
-      return entry.value
-    },
-    set(key, value) {
-      if (map.size >= max) map.delete(map.keys().next().value)
-      map.set(key, { value, exp: Date.now() + ttl })
-      return value
-    }
-  }
-}
-
-const artistInfoCache = makeCache(100, 60 * 60 * 1000)
-const trackInfoCache = makeCache(100, 60 * 1000)
-const artCache = makeCache(15, 60 * 60 * 1000)
-const artMissCache = makeCache(100, 10 * 60 * 1000)
-
-const fetchOpts = (timeout, extra = {}) => ({
-  timeout,
-  signal: AbortSignal.timeout(timeout),
-  ...extra
-})
-
-async function fetchJson(url, timeout = 8000) {
-  try {
-    const res = await fetch(url, fetchOpts(timeout))
-    if (!res.ok) return null
-    return await res.json()
-  } catch {
-    return null
-  }
+  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2))
 }
 
 const invalidateRecentCache = (username) => {}
@@ -127,70 +78,53 @@ const formatFavoriteList = (userId, label) => {
 
 const LASTFM_API_KEY = '36f859a1fc4121e7f0e931806507d5f9'
 
-// execFile non passa dalla shell: il testo dell'utente non puo' essere eseguito come comando.
-const execFilePromise = (file, args, timeout = 120000) => new Promise((resolve, reject) => {
-  execFile(file, args, { timeout, maxBuffer: 10 * 1024 * 1024 }, (error, stdout, stderr) => {
+const execPromise = (cmd) => new Promise((resolve, reject) => {
+  exec(cmd, (error, stdout, stderr) => {
     if (error) return reject(error)
     resolve({ stdout, stderr })
   })
 })
 
-const YT_URL_RE = /^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be)\/\S+$/i
-
 async function downloadAudioFromQuery(query) {
-  const base = path.join(os.tmpdir(), `cur_audio_${Date.now()}`)
-  const created = []
-
+  let outputPath
   try {
-    const cleanQuery = String(query || '').trim()
-    const isUrl = YT_URL_RE.test(cleanQuery)
-    const vid = isUrl ? { url: cleanQuery, title: cleanQuery } : (await yts(cleanQuery))?.videos?.[0]
+    const isUrl = /^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(query)
+    const vid = isUrl ? { url: query, title: query } : (await yts(query))?.videos?.[0]
     if (!vid?.url) return null
 
-    const common = ['--no-playlist', '--no-warnings', '--quiet', '--concurrent-fragments', '4']
+    const tmpDir = os.tmpdir()
+    const fileName = `cur_audio_${Date.now()}`
+    outputPath = path.join(tmpDir, `${fileName}.mp3`)
 
-    // 1) m4a diretto: nessuna conversione con ffmpeg, e' il percorso piu' veloce.
-    // 2) mp3: solo se l'm4a non e' disponibile.
-    const attempts = [
-      { ext: 'm4a', mime: 'audio/mp4', args: ['-f', 'bestaudio[ext=m4a]'] },
-      {
-        ext: 'mp3',
-        mime: 'audio/mpeg',
-        args: ['-f', 'bestaudio', '--extract-audio', '--audio-format', 'mp3', '--audio-quality', '4']
-      }
-    ]
+    await execPromise(`yt-dlp -f bestaudio --extract-audio --audio-format mp3 --audio-quality 0 -o "${outputPath}" "${vid.url}"`)
 
-    for (const attempt of attempts) {
-      const outputPath = `${base}.${attempt.ext}`
-      created.push(outputPath)
+    if (!fs.existsSync(outputPath)) return null
 
-      try {
-        await execFilePromise('yt-dlp', [...attempt.args, ...common, '-o', outputPath, vid.url])
-        if (!fs.existsSync(outputPath)) continue
-
-        const buffer = await fs.promises.readFile(outputPath)
-        return { buffer, title: vid.title, url: vid.url, ext: attempt.ext, mime: attempt.mime }
-      } catch (e) {
-        console.warn(`[cur-download] tentativo ${attempt.ext} fallito:`, e.message)
-      }
+    const buffer = fs.readFileSync(outputPath)
+    return {
+      buffer,
+      title: vid.title,
+      url: vid.url
     }
-
-    return null
   } catch (e) {
     console.error('[cur-download] errore:', e.message)
     return null
   } finally {
-    for (const file of created) {
-      if (fs.existsSync(file)) fs.unlink(file, () => {})
-    }
+    if (outputPath && fs.existsSync(outputPath)) fs.unlinkSync(outputPath)
   }
 }
 
 async function getRecentTracks(username, limit = 1) {
-  const url = `https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&user=${encodeURIComponent(username)}&api_key=${LASTFM_API_KEY}&format=json&limit=${limit}`
-  const json = await fetchJson(url)
-  const tracks = json?.recenttracks?.track
-  return Array.isArray(tracks) ? tracks : (tracks ? [tracks] : [])
+  try {
+    const url = `https://ws.audioscrobbler.com/2.0/?method=user.getrecenttracks&user=${encodeURIComponent(username)}&api_key=${LASTFM_API_KEY}&format=json&limit=${limit}`
+    const res = await fetch(url)
+    if (!res.ok) return []
+    const json = await res.json()
+    const tracks = json?.recenttracks?.track
+    return Array.isArray(tracks) ? tracks : (tracks ? [tracks] : [])
+  } catch {
+    return []
+  }
 }
 
 async function getRecentTrack(username) {
@@ -214,9 +148,6 @@ function formatDuration(totalSeconds) {
 // tua sottoscrizione: il resto del codice non cambia.
 const RAPIDAPI_SPOTIFY_HOST = 'rapidapi.com'
 const RAPIDAPI_SPOTIFY_KEY = '20ff7f2cd1mshb51fc2fb29c558dp161e8cjsnd0140aaacfb0'
-
-// Finche' l'host e' il placeholder la ricerca Spotify viene saltata (evita una richiesta inutile a ogni .cur <testo>).
-const SPOTIFY_CONFIGURED = /^[\w-]+\.p\.rapidapi\.com$/i.test(RAPIDAPI_SPOTIFY_HOST)
 
 function cleanWhatsAppText(value) {
   return String(value ?? '').replace(/[*_~]/g, '').replace(/\s+/g, ' ').trim()
@@ -248,20 +179,19 @@ function readSpotifyTrack(json) {
 }
 
 async function searchSpotifyTrack(query) {
-  if (!SPOTIFY_CONFIGURED) return null
-
   const q = String(query || '').trim()
   if (!q) return null
 
   try {
     const url = `https://${RAPIDAPI_SPOTIFY_HOST}/search/?q=${encodeURIComponent(q)}&type=tracks&limit=1`
-    const res = await fetch(url, fetchOpts(8000, {
+    const res = await fetch(url, {
+      timeout: 12000,
       headers: {
         'X-RapidAPI-Host': RAPIDAPI_SPOTIFY_HOST,
         'X-RapidAPI-Key': RAPIDAPI_SPOTIFY_KEY,
         Accept: 'application/json'
       }
-    }))
+    })
 
     if (!res || !res.ok) {
       console.warn('[cur-spotify] HTTP ' + (res ? res.status : 'nessuna risposta'))
@@ -327,33 +257,39 @@ async function findTrackBySearch(query) {
 }
 
 async function getTopArtists(username) {
-  const url = `https://ws.audioscrobbler.com/2.0/?method=user.gettopartists&user=${encodeURIComponent(username)}&api_key=${LASTFM_API_KEY}&format=json&period=7day&limit=3`
-  const json = await fetchJson(url)
-  return json?.topartists?.artist || null
+  try {
+    const url = `https://ws.audioscrobbler.com/2.0/?method=user.gettopartists&user=${encodeURIComponent(username)}&api_key=${LASTFM_API_KEY}&format=json&period=7day&limit=3`
+    const res = await fetch(url)
+    if (!res.ok) return null
+    const json = await res.json()
+    return json?.topartists?.artist || null
+  } catch {
+    return null
+  }
 }
 
 async function getTrackInfo(artist, track, username) {
-  const cacheKey = `${username}|${artist}|${track}`.toLowerCase()
-  const cached = trackInfoCache.get(cacheKey)
-  if (cached !== undefined) return cached
-
-  const url = `https://ws.audioscrobbler.com/2.0/?method=track.getInfo&artist=${encodeURIComponent(artist)}&track=${encodeURIComponent(track)}&username=${encodeURIComponent(username || '')}&api_key=${LASTFM_API_KEY}&format=json&autocorrect=1`
-  const json = await fetchJson(url)
-  const info = json?.track || null
-  if (info) trackInfoCache.set(cacheKey, info)
-  return info
+  try {
+    const url = `https://ws.audioscrobbler.com/2.0/?method=track.getInfo&artist=${encodeURIComponent(artist)}&track=${encodeURIComponent(track)}&username=${encodeURIComponent(username || '')}&api_key=${LASTFM_API_KEY}&format=json&autocorrect=1`
+    const res = await fetch(url)
+    if (!res.ok) return null
+    const json = await res.json()
+    return json?.track || null
+  } catch {
+    return null
+  }
 }
 
 async function getArtistInfo(artist) {
-  const cacheKey = String(artist).toLowerCase()
-  const cached = artistInfoCache.get(cacheKey)
-  if (cached !== undefined) return cached
-
-  const url = `https://ws.audioscrobbler.com/2.0/?method=artist.getInfo&artist=${encodeURIComponent(artist)}&api_key=${LASTFM_API_KEY}&format=json&autocorrect=1`
-  const json = await fetchJson(url)
-  const info = json?.artist || null
-  if (info) artistInfoCache.set(cacheKey, info)
-  return info
+  try {
+    const url = `https://ws.audioscrobbler.com/2.0/?method=artist.getInfo&artist=${encodeURIComponent(artist)}&api_key=${LASTFM_API_KEY}&format=json&autocorrect=1`
+    const res = await fetch(url)
+    if (!res.ok) return null
+    const json = await res.json()
+    return json?.artist || null
+  } catch {
+    return null
+  }
 }
 
 const formatCount = (n) => {
@@ -491,15 +427,19 @@ function dominantColorFromBitmap (image) {
   return hslToRgb(h, Math.max(s, 0.5), 0.6)
 }
 
-// Usa la copertina gia' decodificata: niente seconda lettura dell'immagine.
-function resolveAccentColor (decoded, track) {
+let artColorUnavailable = false
+
+async function resolveAccentColor (art, track) {
   const seed = `${track?.name || ''}|${track?.artist?.['#text'] || ''}`
 
-  if (decoded) {
+  if (art?.buffer && !artColorUnavailable) {
     try {
+      const ctx = await getJimp()
+      const decoded = await ctx.JimpClass.read(art.buffer)
       const color = dominantColorFromBitmap(decoded)
       if (color) return color
     } catch (e) {
+      artColorUnavailable = true
       console.warn('[cur] colore copertina non calcolabile:', e.message)
     }
   }
@@ -507,42 +447,31 @@ function resolveAccentColor (decoded, track) {
   return colorFromSeed(seed || '888')
 }
 
-async function loadFont (size) {
+async function getFont (size) {
+  const cacheKey = String(size)
+  if (jimpFontCache.has(cacheKey)) return jimpFontCache.get(cacheKey)
+
   const { mod, JimpClass, legacy } = await getJimp()
+  let font
 
   if (legacy) {
     const sizes = [8, 10, 12, 14, 16, 32, 64, 128].filter(
       (s) => JimpClass[`FONT_SANS_${s}_WHITE`] !== undefined
     )
     if (!sizes.length) throw new Error('font bitmap di jimp non disponibili')
-    return JimpClass.loadFont(JimpClass[`FONT_SANS_${nearestFontSize(sizes, size)}_WHITE`])
+    font = await JimpClass.loadFont(JimpClass[`FONT_SANS_${nearestFontSize(sizes, size)}_WHITE`])
+  } else {
+    const fonts = await import('jimp/fonts')
+    const sizes = Object.keys(fonts)
+      .filter((k) => /^SANS_\d+_WHITE$/.test(k))
+      .map((k) => parseInt(k.slice(5), 10))
+    if (!sizes.length) throw new Error('font bitmap di jimp non disponibili')
+    font = await mod.loadFont(fonts[`SANS_${nearestFontSize(sizes, size)}_WHITE`])
   }
 
-  const fonts = await import('jimp/fonts')
-  const sizes = Object.keys(fonts)
-    .filter((k) => /^SANS_\d+_WHITE$/.test(k))
-    .map((k) => parseInt(k.slice(5), 10))
-  if (!sizes.length) throw new Error('font bitmap di jimp non disponibili')
-  return mod.loadFont(fonts[`SANS_${nearestFontSize(sizes, size)}_WHITE`])
+  jimpFontCache.set(cacheKey, font)
+  return font
 }
-
-// Si memorizza la promise: richieste simultanee dello stesso font non lo caricano due volte.
-function getFont (size) {
-  const cacheKey = String(size)
-
-  if (!jimpFontCache.has(cacheKey)) {
-    const promise = loadFont(size)
-    promise.catch(() => jimpFontCache.delete(cacheKey))
-    jimpFontCache.set(cacheKey, promise)
-  }
-
-  return jimpFontCache.get(cacheKey)
-}
-
-// Precarica jimp e i font all'avvio: la prima card non paga il tempo di caricamento.
-getJimp()
-  .then(() => Promise.all([12, 16, 32].map(getFont)))
-  .catch(() => {})
 
 function textWidth (ctx, font, text) {
   const measure = ctx.JimpClass.measureText || ctx.mod.measureText
@@ -949,11 +878,12 @@ async function downloadArt(url) {
   if (!url || isPlaceholderUrl(url)) return null
 
   try {
-    const res = await fetch(url, fetchOpts(8000, {
+    const res = await fetch(url, {
+      timeout: 15000,
       size: MAX_ART_BYTES,
       redirect: 'follow',
       headers: { 'User-Agent': MUSICBRAINZ_UA, Accept: 'image/*,*/*;q=0.8' }
-    }))
+    })
     if (!res || !res.ok) return null
 
     const buffer = Buffer.from(await res.arrayBuffer())
@@ -971,7 +901,9 @@ async function downloadArt(url) {
 async function findArtOnItunes(songTitle, artistName) {
   try {
     const url = `https://itunes.apple.com/search?term=${encodeURIComponent(`${songTitle} ${artistName}`)}&entity=song&limit=5`
-    const json = await fetchJson(url, 6000)
+    const res = await fetch(url, { timeout: 10000 })
+    if (!res.ok) return null
+    const json = await res.json()
     const hits = Array.isArray(json?.results) ? json.results : []
     const match = hits.find((r) => r?.artworkUrl100 && looksLikeMatch(songTitle, r.trackName))
     if (!match) return null
@@ -987,7 +919,9 @@ async function findArtOnItunes(songTitle, artistName) {
 async function findArtOnDeezer(songTitle, artistName) {
   try {
     const url = `https://api.deezer.com/search?q=${encodeURIComponent(`${songTitle} ${artistName}`)}&limit=5`
-    const json = await fetchJson(url, 6000)
+    const res = await fetch(url, { timeout: 10000 })
+    if (!res.ok) return null
+    const json = await res.json()
     const hits = Array.isArray(json?.data) ? json.data : []
     const match = hits.find((d) => d?.album?.cover_xl && looksLikeMatch(songTitle, d.title))
     if (!match) return null
@@ -1009,28 +943,21 @@ async function findArtOnMusicBrainz(songTitle, artistName, albumName) {
   for (const query of queries) {
     try {
       const url = `https://musicbrainz.org/ws/2/release/?query=${encodeURIComponent(query)}&fmt=json&limit=5`
-      const res = await fetch(url, fetchOpts(8000, {
+      const res = await fetch(url, {
+        timeout: 12000,
         headers: { 'User-Agent': MUSICBRAINZ_UA, Accept: 'application/json' }
-      }))
+      })
       if (!res.ok) continue
       const json = await res.json()
       const releases = Array.isArray(json?.releases) ? json.releases : []
       if (!releases.length) continue
 
-      // Le prime release vengono provate insieme: vince la prima che ha una copertina.
-      const found = await Promise.any(
-        releases
-          .filter((release) => release?.id)
-          .slice(0, 3)
-          .map(async (release) => {
-            const art = `https://coverartarchive.org/release/${release.id}/front-500`
-            const downloaded = await downloadArt(art)
-            if (!downloaded) throw new Error('nessuna copertina')
-            return { ...downloaded, url: art, source: 'MusicBrainz' }
-          })
-      ).catch(() => null)
-
-      if (found) return found
+      for (const release of releases) {
+        if (!release?.id) continue
+        const art = `https://coverartarchive.org/release/${release.id}/front-500`
+        const downloaded = await downloadArt(art)
+        if (downloaded) return { ...downloaded, url: art, source: 'MusicBrainz' }
+      }
     } catch {
       break
     }
@@ -1039,9 +966,7 @@ async function findArtOnMusicBrainz(songTitle, artistName, albumName) {
   return null
 }
 
-const emptyArt = () => ({ url: null, source: null, buffer: null, mime: null })
-
-async function lookupCoverArt(track) {
+async function resolveCoverArt(track) {
   const songTitle = String(track?.name || '')
   const artistName = String(track?.artist?.['#text'] || '')
   const albumName = String(track?.album?.['#text'] || '')
@@ -1053,43 +978,22 @@ async function lookupCoverArt(track) {
     console.warn('[cur] copertina Last.fm non valida, provo le altre API')
   }
 
-  // iTunes e Deezer partono insieme: vince il primo che restituisce una copertina valida.
-  try {
-    const fast = [
-      findArtOnItunes(songTitle, artistName),
-      findArtOnDeezer(songTitle, artistName)
-    ].map((promise) => promise.then((r) => (r?.buffer ? r : Promise.reject(new Error('nessuna copertina')))))
+  const providers = [
+    () => findArtOnItunes(songTitle, artistName),
+    () => findArtOnDeezer(songTitle, artistName),
+    () => findArtOnMusicBrainz(songTitle, artistName, albumName)
+  ]
 
-    return await Promise.any(fast)
-  } catch {}
-
-  // MusicBrainz e' il piu' lento: solo se i due precedenti non hanno trovato nulla.
-  try {
-    const found = await findArtOnMusicBrainz(songTitle, artistName, albumName)
-    if (found?.buffer) return found
-  } catch (e) {
-    console.warn('[cur] ricerca copertina fallita:', e?.message || e)
+  for (const provider of providers) {
+    try {
+      const found = await provider()
+      if (found?.buffer) return found
+    } catch (e) {
+      console.warn('[cur] ricerca copertina fallita:', e?.message || e)
+    }
   }
 
-  return emptyArt()
-}
-
-async function resolveCoverArt(track) {
-  const artistName = String(track?.artist?.['#text'] || '')
-  const albumName = String(track?.album?.['#text'] || '')
-  const songTitle = String(track?.name || '')
-  const cacheKey = `${artistName}|${albumName || songTitle}`.toLowerCase()
-
-  const hit = artCache.get(cacheKey)
-  if (hit) return hit
-  if (artMissCache.get(cacheKey)) return emptyArt()
-
-  const result = await lookupCoverArt(track)
-
-  if (result?.buffer) artCache.set(cacheKey, result)
-  else artMissCache.set(cacheKey, true)
-
-  return result
+  return { url: null, source: null, buffer: null, mime: null }
 }
 
 async function fetchArtBuffer (art, track) {
@@ -1099,11 +1003,12 @@ async function fetchArtBuffer (art, track) {
   if (isPlaceholderUrl(fallback)) return null
 
   try {
-    const res = await fetch(fallback, fetchOpts(8000, {
+    const res = await fetch(fallback, {
+      timeout: 15000,
       size: MAX_ART_BYTES,
       redirect: 'follow',
       headers: { 'User-Agent': MUSICBRAINZ_UA }
-    }))
+    })
     if (!res || !res.ok) return null
     const buffer = Buffer.from(await res.arrayBuffer())
     return buffer.length > 1024 ? buffer : null
@@ -1274,39 +1179,29 @@ function buildCardHtml(track, username, logoColor, art = null) {
 async function renderCardWithBrowserless(track, username, logoColor, art = null) {
   const html = buildCardHtml(track, username, logoColor, art)
 
-  // Massimo 2 tentativi e timeout piu' corto: se Browserless e' lento si passa subito a Jimp.
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < 3; i++) {
     try {
       const response = await axios.post(
         `https://chrome.browserless.io/screenshot?token=${BROWSERLESS_KEY}`,
         {
           html,
-          options: { type: 'jpeg', quality: 85 },
+          options: { type: 'jpeg', quality: 92 },
           viewport: { width: CARD_W, height: CARD_H }
         },
-        { responseType: 'arraybuffer', timeout: 10000 }
+        { responseType: 'arraybuffer', timeout: 20000 }
       )
       const buffer = Buffer.from(response.data)
       if (!buffer.length) throw new Error('risposta vuota da browserless')
       return buffer
     } catch (e) {
-      if (i === 1) throw e
-      await new Promise((resolve) => setTimeout(resolve, 500))
+      if (i === 2) throw e
+      await new Promise((resolve) => setTimeout(resolve, 1500))
     }
   }
 }
 
 async function renderCard(track, username, art = null) {
-  // La copertina viene decodificata una sola volta e riusata per colore, sfondo e cover.
-  let decoded = null
-  try {
-    const ctx = await getJimp()
-    if (art?.buffer) decoded = await ctx.JimpClass.read(art.buffer)
-  } catch (e) {
-    console.warn('[cur] copertina non decodificata:', e.message)
-  }
-
-  const logoColor = resolveAccentColor(decoded, track)
+  const logoColor = await resolveAccentColor(art, track)
 
   if (BROWSERLESS_KEY) {
     try {
@@ -1315,10 +1210,10 @@ async function renderCard(track, username, art = null) {
       console.error('[cur] Browserless fallito, uso Jimp:', e?.message || e)
     }
   }
-  return renderCardWithJimp(track, username, logoColor, art, decoded)
+  return renderCardWithJimp(track, username, logoColor, art)
 }
 
-async function renderCardWithJimp (track, username, logoColor, art = null, decoded = null) {
+async function renderCardWithJimp (track, username, logoColor, art = null) {
   const ctx = await getJimp()
 
   const songName = sanitizeCardText(track?.name) || 'Traccia sconosciuta'
@@ -1329,24 +1224,12 @@ async function renderCardWithJimp (track, username, logoColor, art = null, decod
   const accent = isPlaying ? ACCENT_PLAYING : ACCENT_IDLE
   const statusText = isPlaying ? 'IN RIPRODUZIONE' : 'ULTIMO BRANO'
 
-  let source = decoded
-  if (!source) {
-    const artBuffer = await fetchArtBuffer(art, track)
-    if (artBuffer) {
-      try {
-        source = await ctx.JimpClass.read(artBuffer)
-      } catch (e) {
-        console.warn('[cur] copertina non leggibile:', e.message)
-      }
-    }
-  }
-
+  const artBuffer = await fetchArtBuffer(art, track)
   const card = newImage(ctx, CARD_W, CARD_H, 0x111111ff)
-  let coverDrawn = false
 
-  if (source) {
+  if (artBuffer) {
     try {
-      const background = source.clone()
+      const background = await ctx.JimpClass.read(artBuffer)
       coverResize(ctx, background, 400, 200)
       try {
         background.blur(4)
@@ -1364,11 +1247,14 @@ async function renderCardWithJimp (track, username, logoColor, art = null, decod
   fillRightShadow(card, 380, 135)
   fillBottomShadow(card, 140, 150)
 
-  if (source) {
+  let coverDrawn = false
+
+  if (artBuffer) {
     try {
-      coverResize(ctx, source, COVER_BOX.size, COVER_BOX.size)
-      applyRoundedCorners(source, COVER_BOX.radius)
-      card.composite(source, COVER_BOX.x, COVER_BOX.y)
+      const cover = await ctx.JimpClass.read(artBuffer)
+      coverResize(ctx, cover, COVER_BOX.size, COVER_BOX.size)
+      applyRoundedCorners(cover, COVER_BOX.radius)
+      card.composite(cover, COVER_BOX.x, COVER_BOX.y)
       coverDrawn = true
     } catch (e) {
       console.warn('[cur] cover non disegnata:', e.message)
@@ -1387,9 +1273,11 @@ async function renderCardWithJimp (track, username, logoColor, art = null, decod
     )
   }
 
-  const [pillFont, titleFont, artistFont] = await Promise.all([getFont(12), getFont(32), getFont(16)])
-  const albumFont = pillFont
-  const smallFont = pillFont
+  const pillFont = await getFont(12)
+  const titleFont = await getFont(32)
+  const artistFont = await getFont(16)
+  const albumFont = await getFont(12)
+  const smallFont = await getFont(12)
 
   // Il blocco centrale e' allineato al centro della colonna info.
   const centerX = INFO_X + Math.round(INFO_W / 2)
@@ -1521,23 +1409,17 @@ const handler = async (m, { conn, args, usedPrefix, text, command }) => {
 
     return conn.sendMessage(m.chat, {
       audio: result.buffer,
-      mimetype: result.mime,
-      fileName: `${(result.title || 'audio').replace(/[^a-z0-9]/gi, '_').toLowerCase()}.${result.ext}`,
+      mimetype: 'audio/mpeg',
+      fileName: `${(result.title || 'audio').replace(/[^a-z0-9]/gi, '_').toLowerCase()}.mp3`,
       caption: `🎵 *Download audio*\n${result.title}`
     }, { quoted: m })
   }
 
   if (command === 'cur' && (text || '').trim()) {
     const query = text.trim()
-    conn.sendMessage(m.chat, { react: { text: '🔎', key: m.key } }).catch(() => {})
+    await conn.sendMessage(m.chat, { react: { text: '🔎', key: m.key } })
 
-    // Le due ricerche partono insieme; vince Spotify se configurato e disponibile.
-    const [spotify, search] = await Promise.all([
-      searchSpotifyTrack(query),
-      findTrackBySearch(query)
-    ])
-    const found = spotify || search
-
+    const found = (await searchSpotifyTrack(query)) || (await findTrackBySearch(query))
     if (!found) {
       await conn.sendMessage(m.chat, { react: { text: '❌', key: m.key } })
       return conn.sendMessage(m.chat, {
@@ -1549,7 +1431,7 @@ const handler = async (m, { conn, args, usedPrefix, text, command }) => {
     const artistLine = found.artist ? ` - _${found.artist}_` : ''
     const duration = formatMillisToClock(found.totalMs)
 
-    conn.sendMessage(m.chat, { react: { text: '✅', key: m.key } }).catch(() => {})
+    await conn.sendMessage(m.chat, { react: { text: '✅', key: m.key } })
     return conn.sendMessage(m.chat, {
       text: `🎵 *${title}*${artistLine}\n⏱️ Durata: *${duration}*`
     }, { quoted: m })
@@ -1563,10 +1445,7 @@ const handler = async (m, { conn, args, usedPrefix, text, command }) => {
   }
 
   if (command === 'profilo' || command === 'cur') {
-    // Feedback immediato mentre si prepara la card (non blocca l'esecuzione).
-    conn.sendMessage(m.chat, { react: { text: '🎧', key: m.key } }).catch(() => {})
-
-    const tracks = await getRecentTracks(user, 1)
+    const tracks = await getRecentTracks(user, 2)
     const track = tracks[0]
     if (!track) {
       return conn.sendMessage(m.chat, {

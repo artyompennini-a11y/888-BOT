@@ -2,6 +2,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import zlib from 'zlib'
 import axios from 'axios'
 
 const DB_PATH = path.join(process.cwd(), 'supgame.json')
@@ -435,11 +436,16 @@ function endpoints() {
   return uniq
 }
 
+let browserlessDownUntil = 0
+let browserlessDownReason = ''
+
 async function renderHtml(html, width, height) {
   const key = global.browserless
   if (!key || typeof key !== 'string') throw new Error('global.browserless non è una stringa con la chiave API')
+  if (Date.now() < browserlessDownUntil) throw new Error(browserlessDownReason)
 
   const errors = []
+  const statuses = []
   for (const base of endpoints()) {
     try {
       const response = await axios.post(
@@ -452,15 +458,21 @@ async function renderHtml(html, width, height) {
         workingEndpoint = base
         return buffer
       }
-      errors.push(`${base}: risposta vuota`)
+      errors.push(`${base.replace('https://', '')}: risposta vuota`)
     } catch (e) {
       const status = e?.response?.status
-      const body = e?.response?.data ? Buffer.from(e.response.data).toString('utf8').slice(0, 120) : ''
-      errors.push(`${base.replace('https://', '')}: ${status || e.message}${body ? ` ${body}` : ''}`)
+      statuses.push(status)
+      errors.push(`${base.replace('https://', '')}: ${status || e.message}`)
     }
   }
+
   console.error('[sg] browserless non disponibile:\n' + errors.join('\n'))
-  throw new Error(errors[0] || 'nessun endpoint')
+  const all401 = statuses.length && statuses.every((x) => x === 401 || x === 403)
+  browserlessDownReason = all401
+    ? 'chiave Browserless non valida o scaduta (401): serve un nuovo token da browserless.io'
+    : errors.join(' | ').slice(0, 300)
+  browserlessDownUntil = Date.now() + 10 * 60 * 1000
+  throw new Error(browserlessDownReason)
 }
 
 function cardHtml({ title, sub, rows }) {
@@ -498,12 +510,13 @@ async function sendCard(conn, m, card, mentions = []) {
   return conn.sendMessage(m.chat, { text, mentions }, { quoted: m })
 }
 
-// ---------------- Mappa del mondo ----------------
+// ---------------- Mappa del mondo (disegnata dal bot, senza Browserless) ----------------
 
 const MAP_W = 1600
 const LAT_MAX = 84
 const LAT_MIN = -58
 const MAP_H = Math.round((MAP_W * (LAT_MAX - LAT_MIN)) / 360)
+const HEAD_H = 64
 
 const project = (lon, lat) => [
   ((lon + 180) / 360) * MAP_W,
@@ -525,50 +538,38 @@ function decodeTopology(topo) {
     })
   })
 
-  const ringPoints = (indexes) => {
+  const toRing = (indexes) => {
     const pts = []
     for (const i of indexes) {
       const a = i < 0 ? arcs[~i].slice().reverse() : arcs[i]
       for (let k = pts.length ? 1 : 0; k < a.length; k++) pts.push(a[k])
     }
-    return pts
-  }
-
-  const ringPath = (indexes) => {
-    const pts = ringPoints(indexes)
-    let d = ''
-    let lastKey = ''
-    let count = 0
+    const ring = []
     for (const [lon, lat] of pts) {
       const [x, y] = project(lon, lat)
-      const rx = Math.round(x * 10) / 10
-      const ry = Math.round(y * 10) / 10
-      const k = `${rx},${ry}`
-      if (k === lastKey) continue
-      d += `${count ? 'L' : 'M'}${rx},${ry}`
-      lastKey = k
-      count++
+      const last = ring[ring.length - 1]
+      if (!last || Math.abs(last[0] - x) > 0.05 || Math.abs(last[1] - y) > 0.05) ring.push([x, y])
     }
-    return count >= 3 ? `${d}Z` : ''
+    return ring.length >= 3 ? ring : null
   }
 
-  const geomPath = (g) => {
-    if (g.type === 'Polygon') return g.arcs.map(ringPath).join('')
-    if (g.type === 'MultiPolygon') return g.arcs.map((poly) => poly.map(ringPath).join('')).join('')
-    return ''
+  const geomRings = (g) => {
+    if (g.type === 'Polygon') return g.arcs.map(toRing).filter(Boolean)
+    if (g.type === 'MultiPolygon') return g.arcs.flatMap((poly) => poly.map(toRing)).filter(Boolean)
+    return []
   }
 
   const playable = new Set(COUNTRIES.map((c) => c[3]))
   const byIso = new Map()
-  let other = ''
+  const other = []
   for (const g of topo.objects.countries.geometries) {
     let iso = Number(g.id)
     if (!Number.isFinite(iso) || iso < 0) iso = NAME_FALLBACK[g.properties?.name]
     if (iso === 10) continue
-    const d = geomPath(g)
-    if (!d) continue
-    if (playable.has(iso)) byIso.set(iso, (byIso.get(iso) || '') + d)
-    else other += d
+    const rings = geomRings(g)
+    if (!rings.length) continue
+    if (playable.has(iso)) byIso.set(iso, (byIso.get(iso) || []).concat(rings))
+    else other.push(...rings)
   }
   return { byIso, other }
 }
@@ -604,10 +605,182 @@ async function loadWorld() {
   return world
 }
 
+const FONT_ROWS = {
+  A: '01110,10001,10001,11111,10001,10001,10001', B: '11110,10001,10001,11110,10001,10001,11110',
+  C: '01110,10001,10000,10000,10000,10001,01110', D: '11110,10001,10001,10001,10001,10001,11110',
+  E: '11111,10000,10000,11110,10000,10000,11111', F: '11111,10000,10000,11110,10000,10000,10000',
+  G: '01110,10001,10000,10111,10001,10001,01111', H: '10001,10001,10001,11111,10001,10001,10001',
+  I: '01110,00100,00100,00100,00100,00100,01110', J: '00111,00010,00010,00010,00010,10010,01100',
+  K: '10001,10010,10100,11000,10100,10010,10001', L: '10000,10000,10000,10000,10000,10000,11111',
+  M: '10001,11011,10101,10101,10001,10001,10001', N: '10001,11001,10101,10011,10001,10001,10001',
+  O: '01110,10001,10001,10001,10001,10001,01110', P: '11110,10001,10001,11110,10000,10000,10000',
+  Q: '01110,10001,10001,10001,10101,10010,01101', R: '11110,10001,10001,11110,10100,10010,10001',
+  S: '01111,10000,10000,01110,00001,00001,11110', T: '11111,00100,00100,00100,00100,00100,00100',
+  U: '10001,10001,10001,10001,10001,10001,01110', V: '10001,10001,10001,10001,10001,01010,00100',
+  W: '10001,10001,10001,10101,10101,11011,10001', X: '10001,10001,01010,00100,01010,10001,10001',
+  Y: '10001,10001,01010,00100,00100,00100,00100', Z: '11111,00001,00010,00100,01000,10000,11111',
+  0: '01110,10001,10011,10101,11001,10001,01110', 1: '00100,01100,00100,00100,00100,00100,01110',
+  2: '01110,10001,00001,00010,00100,01000,11111', 3: '11110,00001,00001,01110,00001,00001,11110',
+  4: '00010,00110,01010,10010,11111,00010,00010', 5: '11111,10000,11110,00001,00001,10001,01110',
+  6: '00110,01000,10000,11110,10001,10001,01110', 7: '11111,00001,00010,00100,01000,01000,01000',
+  8: '01110,10001,10001,01110,10001,10001,01110', 9: '01110,10001,10001,01111,00001,00010,01100',
+  '.': '00000,00000,00000,00000,00000,01100,01100', ':': '00000,01100,01100,00000,01100,01100,00000',
+  '-': '00000,00000,00000,11111,00000,00000,00000', '/': '00001,00010,00010,00100,01000,01000,10000',
+  '+': '00000,00100,00100,11111,00100,00100,00000', '(': '00010,00100,01000,01000,01000,00100,00010',
+  ')': '01000,00100,00010,00010,00010,00100,01000', '%': '11001,11010,00010,00100,01000,01011,10011'
+}
+
+const hexRgb = (hex) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256)
+  for (let n = 0; n < 256; n++) {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    table[n] = c >>> 0
+  }
+  return table
+})()
+
+function crc32(buf) {
+  let c = 0xffffffff
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8)
+  return (c ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type, data) {
+  const len = Buffer.alloc(4)
+  len.writeUInt32BE(data.length)
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(body))
+  return Buffer.concat([len, body, crc])
+}
+
+class Canvas {
+  constructor(w, h, bg) {
+    this.w = w
+    this.h = h
+    this.oy = 0
+    this.d = Buffer.alloc(w * h * 3)
+    for (let i = 0; i < w * h; i++) {
+      this.d[i * 3] = bg[0]
+      this.d[i * 3 + 1] = bg[1]
+      this.d[i * 3 + 2] = bg[2]
+    }
+  }
+
+  set(x, y, c) {
+    x = Math.round(x)
+    y = Math.round(y) + this.oy
+    if (x < 0 || y < 0 || x >= this.w || y >= this.h) return
+    const i = (y * this.w + x) * 3
+    this.d[i] = c[0]
+    this.d[i + 1] = c[1]
+    this.d[i + 2] = c[2]
+  }
+
+  rect(x, y, w, h, c) {
+    for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) this.set(x + xx, y + yy, c)
+  }
+
+  circle(cx, cy, r, fill, border) {
+    for (let y = -r - 1; y <= r + 1; y++) {
+      for (let x = -r - 1; x <= r + 1; x++) {
+        const dist = Math.hypot(x, y)
+        if (dist <= r) this.set(cx + x, cy + y, fill)
+        else if (border && dist <= r + 1.5) this.set(cx + x, cy + y, border)
+      }
+    }
+  }
+
+  line(x1, y1, x2, y2, c, dash = 0, thick = 1) {
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1))))
+    for (let i = 0; i <= steps; i++) {
+      if (dash && Math.floor(i / dash) % 2 === 1) continue
+      const x = x1 + ((x2 - x1) * i) / steps
+      const y = y1 + ((y2 - y1) * i) / steps
+      for (let t = 0; t < thick; t++) this.set(x, y + t, c)
+    }
+  }
+
+  polygon(rings, fill, border) {
+    let minY = Infinity
+    let maxY = -Infinity
+    for (const r of rings) for (const p of r) {
+      if (p[1] < minY) minY = p[1]
+      if (p[1] > maxY) maxY = p[1]
+    }
+    for (let y = Math.max(0, Math.floor(minY)); y <= Math.min(MAP_H, Math.ceil(maxY)); y++) {
+      const yc = y + 0.5
+      const xs = []
+      for (const r of rings) {
+        for (let i = 0, n = r.length; i < n; i++) {
+          const a = r[i]
+          const b = r[(i + 1) % n]
+          if ((a[1] <= yc && b[1] > yc) || (b[1] <= yc && a[1] > yc)) xs.push(a[0] + ((yc - a[1]) / (b[1] - a[1])) * (b[0] - a[0]))
+        }
+      }
+      xs.sort((p, q) => p - q)
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        for (let x = Math.round(xs[k]); x < Math.round(xs[k + 1]); x++) this.set(x, y, fill)
+      }
+    }
+    if (border) {
+      for (const r of rings) for (let i = 0, n = r.length; i < n; i++) {
+        const a = r[i]
+        const b = r[(i + 1) % n]
+        this.line(a[0], a[1], b[0], b[1], border)
+      }
+    }
+  }
+
+  text(str, x, y, scale, color, outline) {
+    const clean = String(str ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9.:\-/+()%]/g, ' ')
+    const draw = (ox, oy, col) => {
+      let cx = x + ox
+      for (const ch of clean) {
+        const rows = FONT_ROWS[ch]
+        if (rows) {
+          rows.split(',').forEach((row, ry) => {
+            for (let rx = 0; rx < 5; rx++) {
+              if (row[rx] === '1') this.rect(cx + rx * scale, y + oy + ry * scale, scale, scale, col)
+            }
+          })
+        }
+        cx += 6 * scale
+      }
+    }
+    if (outline) for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]]) draw(ox, oy, outline)
+    draw(0, 0, color)
+    return clean.length * 6 * scale
+  }
+
+  png() {
+    const stride = this.w * 3
+    const raw = Buffer.alloc((stride + 1) * this.h)
+    for (let y = 0; y < this.h; y++) {
+      raw[y * (stride + 1)] = 0
+      this.d.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride)
+    }
+    const ihdr = Buffer.alloc(13)
+    ihdr.writeUInt32BE(this.w, 0)
+    ihdr.writeUInt32BE(this.h, 4)
+    ihdr[8] = 8
+    ihdr[9] = 2
+    return Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      pngChunk('IHDR', ihdr),
+      pngChunk('IDAT', zlib.deflateSync(raw, { level: 6 })),
+      pngChunk('IEND', Buffer.alloc(0))
+    ])
+  }
+}
+
 function playerColor(game, jid) {
   const p = game.players[jid]
   if (p && p.ci === undefined) p.ci = Object.keys(game.players).indexOf(jid)
-  return PALETTE[((p?.ci ?? hashString(jid)) % PALETTE.length + PALETTE.length) % PALETTE.length]
+  return PALETTE[(((p?.ci ?? hashString(jid)) % PALETTE.length) + PALETTE.length) % PALETTE.length]
 }
 
 async function displayName(conn, jid) {
@@ -618,78 +791,81 @@ async function displayName(conn, jid) {
   return `+${String(jid).split('@')[0]}`
 }
 
-async function buildMapHtml(conn, game) {
+async function buildMapImage(conn, game) {
   const w = await loadWorld()
-  const colorOf = {}
   const activePlayers = Object.keys(game.players).filter((id) => owned(game, id).length)
-  for (const id of activePlayers) colorOf[id] = playerColor(game, id)
+  const colorOf = {}
+  for (const id of activePlayers) colorOf[id] = hexRgb(playerColor(game, id))
 
-  let paths = ''
+  const names = {}
+  for (const id of activePlayers) names[id] = await displayName(conn, id)
+
+  const legendRows = Math.max(1, Math.ceil(activePlayers.length / 4))
+  const footH = 56 + legendRows * 34
+  const cv = new Canvas(MAP_W, HEAD_H + MAP_H + footH, hexRgb('#0b1520'))
+
+  const taken = COUNTRIES.filter((c) => game.territories[norm(c[0])]?.owner).length
+  cv.rect(0, 0, MAP_W, HEAD_H, hexRgb('#121821'))
+  cv.text('SUPREMACY 888 - MAPPA', 28, 20, 3, [255, 255, 255])
+  const right = `${taken}/${COUNTRIES.length} PAESI OCCUPATI`
+  cv.text(right, MAP_W - 28 - right.length * 18, 20, 3, hexRgb('#c9a227'))
+
+  cv.oy = HEAD_H
+  cv.rect(0, 0, MAP_W, MAP_H, hexRgb('#0f2233'))
+
+  const border = hexRgb('#0f1722')
   if (w) {
-    paths += `<path d="${w.other}" fill="#2b3340" stroke="#0f1722" stroke-width="0.6"/>`
+    cv.polygon(w.other, hexRgb('#2b3340'), border)
     for (const c of COUNTRIES) {
-      const d = w.byIso.get(c[3])
-      if (!d) continue
+      const rings = w.byIso.get(c[3])
+      if (!rings) continue
       const t = game.territories[norm(c[0])]
-      const fill = t?.owner ? colorOf[t.owner] || '#888' : '#2f9e5b'
-      paths += `<path d="${d}" fill="${fill}" stroke="#0f1722" stroke-width="0.6"/>`
+      cv.polygon(rings, t?.owner ? colorOf[t.owner] || [136, 136, 136] : hexRgb('#2f9e5b'), border)
     }
   }
 
-  let lines = ''
   for (const a of game.armies) {
     const from = COUNTRY_MAP[a.from]
     const to = COUNTRY_MAP[a.to]
     if (!from || !to) continue
     const [x1, y1] = project(from.lon, from.lat)
     const [x2, y2] = project(to.lon, to.lat)
-    lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${colorOf[a.owner] || '#fff'}" stroke-width="2.5" stroke-dasharray="7 5" opacity="0.9"/>`
-    lines += `<circle cx="${x2}" cy="${y2}" r="5" fill="none" stroke="${colorOf[a.owner] || '#fff'}" stroke-width="2"/>`
+    const col = colorOf[a.owner] || [255, 255, 255]
+    cv.line(x1, y1, x2, y2, col, 7, 3)
+    cv.circle(x2, y2, 6, col, [255, 255, 255])
   }
 
-  let dots = ''
-  let labels = ''
   for (const c of COUNTRIES) {
     const [x, y] = project(c[2], c[1])
     const t = game.territories[norm(c[0])]
     if (t?.owner) {
-      dots += `<circle cx="${x}" cy="${y}" r="5" fill="${colorOf[t.owner] || '#fff'}" stroke="#fff" stroke-width="1.5"/>`
-      labels += `<text x="${x + 8}" y="${y + 4}" font-size="12" font-weight="700" fill="#fff" stroke="#0b0f14" stroke-width="3" paint-order="stroke">${esc(c[0])}</text>`
+      cv.circle(x, y, 5, colorOf[t.owner] || [255, 255, 255], [255, 255, 255])
+      cv.text(c[0], x + 9, y - 7, 2, [255, 255, 255], [11, 15, 20])
     } else {
-      dots += `<circle cx="${x}" cy="${y}" r="${w ? 2.4 : 4.5}" fill="#9be7b6" stroke="#0b0f14" stroke-width="${w ? 0.8 : 1}"/>`
+      cv.circle(x, y, w ? 2 : 4, hexRgb('#9be7b6'), hexRgb('#0b1520'))
     }
   }
 
-  const taken = COUNTRIES.filter((c) => game.territories[norm(c[0])]?.owner).length
-  const names = {}
-  for (const id of activePlayers) names[id] = await displayName(conn, id)
-  const legend = activePlayers.map((id) => `<div class="pl"><span class="sw" style="background:${colorOf[id]}"></span>${esc(names[id])} <b>${owned(game, id).length}</b></div>`).join('')
-  const legendRows = Math.max(1, Math.ceil(activePlayers.length / 4))
-  const height = 78 + MAP_H + 64 + legendRows * 34
+  cv.oy = HEAD_H + MAP_H
+  cv.rect(0, 0, MAP_W, footH, hexRgb('#121821'))
+  let kx = 28
+  for (const [label, col] of [['LIBERO', '#2f9e5b'], ['OCCUPATO', '#e63946'], ['NON GIOCABILE', '#2b3340']]) {
+    cv.rect(kx, 12, 16, 16, hexRgb(col))
+    kx += 26 + cv.text(label, kx + 26, 14, 2, [195, 203, 211]) + 24
+  }
+  cv.line(kx, 20, kx + 40, 20, [255, 255, 255], 7, 3)
+  cv.text('ESERCITO IN MARCIA', kx + 52, 14, 2, [195, 203, 211])
 
-  const html = `<html><head><meta charset="utf-8"/><style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: ${MAP_W}px; background: #0b1520; font-family: 'Segoe UI', Arial, sans-serif; color: #fff; }
-    .head { height: 78px; padding: 18px 28px; display: flex; justify-content: space-between; align-items: center; background: #121821; }
-    .head h1 { font-size: 30px; letter-spacing: 1px; }
-    .head span { color: #c9a227; font-weight: 700; font-size: 20px; }
-    svg { display: block; background: #0f2233; }
-    .foot { padding: 14px 28px; background: #121821; }
-    .key { display: flex; gap: 22px; font-size: 15px; color: #c3cbd3; margin-bottom: 10px; }
-    .key i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; }
-    .pls { display: flex; flex-wrap: wrap; gap: 8px 26px; font-size: 17px; }
-    .pl .sw { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 8px; vertical-align: -2px; border: 1.5px solid #fff; }
-    .pl b { color: #c9a227; margin-left: 4px; }
-  </style></head><body>
-    <div class="head"><h1>SUPREMACY 888 · MAPPA</h1><span>${taken}/${COUNTRIES.length} paesi occupati</span></div>
-    <svg width="${MAP_W}" height="${MAP_H}" viewBox="0 0 ${MAP_W} ${MAP_H}" xmlns="http://www.w3.org/2000/svg">${paths}${lines}${dots}${labels}</svg>
-    <div class="foot">
-      <div class="key"><span><i style="background:#2f9e5b"></i>Libero</span><span><i style="background:#e63946"></i>Occupato</span><span><i style="background:#2b3340"></i>Non giocabile</span><span>- - - Esercito in marcia</span></div>
-      <div class="pls">${legend || '<span style="color:#8d97a1">Nessun giocatore: usa .sg scegli &lt;paese&gt;</span>'}</div>
-    </div>
-  </body></html>`
+  if (!activePlayers.length) cv.text('NESSUN GIOCATORE: USA .SG SCEGLI', 28, 56, 2, [141, 151, 161])
+  activePlayers.forEach((id, i) => {
+    const x = 28 + (i % 4) * 392
+    const y = 52 + Math.floor(i / 4) * 34
+    cv.circle(x + 8, y + 9, 8, colorOf[id], [255, 255, 255])
+    const label = `${String(names[id]).slice(0, 14)} ${owned(game, id).length}`
+    cv.text(label, x + 26, y + 2, 2, [255, 255, 255])
+  })
 
-  return { html, height, taken, hasShapes: Boolean(w), names, activePlayers }
+  return { buffer: cv.png(), taken, hasShapes: Boolean(w), activePlayers }
 }
 
 function helpText(p) {
@@ -759,14 +935,15 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
 
   if (sub === 'paesi' || sub === 'mappa') {
     await conn.sendMessage(chat, { react: { text: '🗺️', key: m.key } }).catch(() => {})
-    const map = await buildMapHtml(conn, game)
     try {
-      const buffer = await renderHtml(map.html, MAP_W, map.height)
+      const map = await buildMapImage(conn, game)
       const note = map.hasShapes ? '' : '\n(cartina dei confini non scaricata: mostro i punti sulle capitali)'
-      return conn.sendMessage(chat, { image: buffer, caption: `🗺️ ${map.taken}/${COUNTRIES.length} paesi occupati${note}` }, { quoted: m })
+      return conn.sendMessage(chat, { image: map.buffer, caption: `🗺️ ${map.taken}/${COUNTRIES.length} paesi occupati${note}` }, { quoted: m })
     } catch (e) {
-      const lines = map.activePlayers.map((id) => `${tag(id)}: ${owned(game, id).map((k) => COUNTRY_MAP[k].name).join(', ')}`)
-      return reply(`🗺️ ${map.taken}/${COUNTRIES.length} paesi occupati\n\n${lines.join('\n') || 'Nessun giocatore.'}\n\n⚠️ _Immagine non disponibile: ${String(e.message).slice(0, 160)}_\nUsa ${p}sg lista per l'elenco.`, map.activePlayers)
+      console.error('[sg] mappa fallita:', e)
+      const ids = Object.keys(game.players).filter((id) => owned(game, id).length)
+      const lines = ids.map((id) => `${tag(id)}: ${owned(game, id).map((k) => COUNTRY_MAP[k].name).join(', ')}`)
+      return reply(`🗺️ Mappa non disponibile (${String(e.message).slice(0, 120)}).\n\n${lines.join('\n') || 'Nessun giocatore.'}\n\nUsa ${p}sg lista per l'elenco.`, ids)
     }
   }
 

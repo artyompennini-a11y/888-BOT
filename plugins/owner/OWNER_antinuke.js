@@ -86,7 +86,7 @@ const processAntinuke = async ({ conn, chat, actor, targets = [], action, isBotA
     ...(global.owner || []).map(owner => onlyDigits(Array.isArray(owner) ? owner[0] : owner))
   ].filter(Boolean));
   const whitelist = readWhitelist('antinuke', chat);
-  
+
   let groupMetadata = null;
   try {
     groupMetadata = await conn.groupMetadata(chat);
@@ -95,7 +95,26 @@ const processAntinuke = async ({ conn, chat, actor, targets = [], action, isBotA
   }
   if (!groupMetadata) return;
 
-  const actorIdentityDigits = resolveIdentityDigits(conn, sender, groupMetadata.participants);
+  const participants = groupMetadata.participants || [];
+
+  // Identità del bot (numero + LID) risolta tramite la lista partecipanti del gruppo
+  const botIdentityDigits = new Set([
+    ...resolveIdentityDigits(conn, botJid, participants),
+    ...(conn.user?.lid
+      ? [onlyDigits(conn.user.lid), onlyDigits(decodeJid(conn, conn.user.lid))]
+      : [])
+  ].filter(Boolean));
+  const isBotIdentity = jid => {
+    if (!jid) return false;
+    return [...resolveIdentityDigits(conn, jid, participants)].some(digits =>
+      botIdentityDigits.has(digits)
+    );
+  };
+
+  // Qualsiasi azione fatta dal bot stesso (es. .dio) non va mai punita
+  if (isBotIdentity(sender)) return;
+
+  const actorIdentityDigits = resolveIdentityDigits(conn, sender, participants);
   const actorIsOwner = [...actorIdentityDigits].some(digits => botOwnerNumbers.has(digits));
   const ownerJid = decodeJid(conn, groupMetadata.owner || groupMetadata.ownerLid || groupMetadata.subjectOwner);
   const allowedByJid = [botJid, ownerJid, ...botOwners, ...whitelist]
@@ -107,7 +126,7 @@ const processAntinuke = async ({ conn, chat, actor, targets = [], action, isBotA
 
   if (action === 28 && targets.some(targetJid => sameJid(conn, targetJid, sender))) return;
 
-  const senderData = findGroupParticipant(groupMetadata.participants || [], sender, conn);
+  const senderData = findGroupParticipant(participants, sender, conn);
   if (!isParticipantAdmin(senderData)) {
     const actorDigits = onlyDigits(decodeJid(conn, sender));
     const ownerNumbers = new Set(botOwners.map(jid => onlyDigits(jid)).filter(Boolean));
@@ -127,11 +146,11 @@ const processAntinuke = async ({ conn, chat, actor, targets = [], action, isBotA
 
     if ([29, 30].includes(action)) {
       for (const targetJid of targets) {
-        const targetIdentityDigits = resolveIdentityDigits(conn, targetJid, groupMetadata.participants);
+        const targetIdentityDigits = resolveIdentityDigits(conn, targetJid, participants);
         const targetIsOwner = [...targetIdentityDigits].some(digits => botOwnerNumbers.has(digits));
         if (
           targetJid &&
-          !sameJid(conn, targetJid, botJid) &&
+          !isBotIdentity(targetJid) &&
           !sameJid(conn, targetJid, sender) &&
           !targetIsOwner
         ) {
@@ -140,8 +159,13 @@ const processAntinuke = async ({ conn, chat, actor, targets = [], action, isBotA
       }
     }
 
+    // Protezione finale: il bot non entra mai nella lista dei degradati
+    usersToDemote = [...new Set(usersToDemote)].filter(jid => !isBotIdentity(jid));
+
     await Promise.all([
-      conn.groupParticipantsUpdate(chat, [...new Set(usersToDemote)], 'demote'),
+      usersToDemote.length
+        ? conn.groupParticipantsUpdate(chat, usersToDemote, 'demote')
+        : Promise.resolve(),
       conn.groupSettingUpdate(chat, 'announcement')
     ]);
   } catch (e) {

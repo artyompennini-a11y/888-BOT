@@ -53,7 +53,7 @@ let handler = async (m, { conn }) => {
     `📊 *Statistiche*\n` +
     `• Messaggi: ${u.messaggi || 0}\n` +
     `• Conto: ${u.bank || 0} 888COIN\n` +
-    `• Warn: ${u.warn || 0}/3 ${warnEmoji}\n` +
+    `• Warn: ${u.warn || 0}/5 ${warnEmoji}\n` +
     `• Segnalazioni: ${curse}\n\n` +
     `🤳 *Social*\n` +
     `• Instagram: ${insta}`;

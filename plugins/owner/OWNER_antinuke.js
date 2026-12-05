@@ -97,7 +97,7 @@ const processAntinuke = async ({ conn, chat, actor, targets = [], action, isBotA
 
   const participants = groupMetadata.participants || [];
 
-  // Identità del bot (numero + LID) risolta tramite la lista partecipanti del gruppo
+  
   const botIdentityDigits = new Set([
     ...resolveIdentityDigits(conn, botJid, participants),
     ...(conn.user?.lid
@@ -111,7 +111,7 @@ const processAntinuke = async ({ conn, chat, actor, targets = [], action, isBotA
     );
   };
 
-  // Qualsiasi azione fatta dal bot stesso (es. .dio) non va mai punita
+  
   if (isBotIdentity(sender)) return;
 
   const actorIdentityDigits = resolveIdentityDigits(conn, sender, participants);

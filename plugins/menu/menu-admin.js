@@ -38,7 +38,7 @@ Privilegi Amministratore
 • ${prefix}denunciastato <id> <aperta|lavorazione|risolta|respinta> [nota] (gruppo staff)
 • ${prefix}modstats 
 • ${prefix}unwarnlink 
-• ${prefix}freezegp 
+• ${prefix}freeze (minuti) 
 • ${prefix}addparole 
 • ${prefix}listaparole 
 • ${prefix}delparole 

@@ -180,5 +180,5 @@ Guadagno totale: ${totale} 888COIN`
   }, { quoted: m })
 }
 
-handler.command = ['compra', 'vendi']
+handler.command = ['acquista', 'vendi']
 export default handler

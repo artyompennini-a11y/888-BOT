@@ -4,58 +4,86 @@ import fs from 'fs'
 import path from 'path'
 import axios from 'axios'
 
-const BROWSERLESS_KEY = global.browserless
 const DB_PATH = path.join(process.cwd(), 'supgame.json')
+const WORLD_PATH = path.join(process.cwd(), 'supgame-world.json')
+const WORLD_URLS = [
+  'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json',
+  'https://unpkg.com/world-atlas@2.0.2/countries-110m.json'
+]
 const MAX_TIMEOUT = 2 ** 31 - 1
 
 const RES = ['denaro', 'cibo', 'legno', 'acciaio', 'petrolio']
 const RES_EMOJI = { denaro: '💰', cibo: '🌾', legno: '🪵', acciaio: '⚙️', petrolio: '🛢️' }
 const RES_VALUE = { denaro: 1, cibo: 1.5, legno: 1.2, acciaio: 2.5, petrolio: 3 }
 const BASE_PROD = { denaro: 10, cibo: 6, legno: 5, acciaio: 4, petrolio: 3 }
-const START_RES = { denaro: 600, cibo: 300, legno: 200, acciaio: 150, petrolio: 80 }
+const START_RES = { denaro: 800, cibo: 400, legno: 300, acciaio: 200, petrolio: 100 }
 const START_TROOPS = { fanteria: 20, artiglieria: 2 }
+const START_BUILDINGS = { caserma: 1 }
 const RES_CAP = 50000
 const DEFAULT_SPEED = 6
+const BATCH = 5
+const MAX_LEVEL = 3
 
 const UNITS = {
-  fanteria: { name: 'Fanteria', att: 2, dif: 3, vel: 4, cost: { denaro: 10, cibo: 5 } },
-  cavalleria: { name: 'Cavalleria', att: 4, dif: 2, vel: 12, cost: { denaro: 25, cibo: 10 } },
-  autoblindo: { name: 'Autoblindo', att: 5, dif: 5, vel: 20, cost: { denaro: 40, acciaio: 15, petrolio: 5 } },
-  artiglieria: { name: 'Artiglieria', att: 10, dif: 3, vel: 3, cost: { denaro: 60, acciaio: 30 } },
-  carroarmato: { name: 'Carro armato', att: 12, dif: 10, vel: 8, cost: { denaro: 100, acciaio: 50, petrolio: 20 } },
-  caccia: { name: 'Caccia', att: 8, dif: 8, vel: 90, cost: { denaro: 90, acciaio: 30, petrolio: 30 } },
-  bombardiere: { name: 'Bombardiere', att: 20, dif: 4, vel: 70, cost: { denaro: 150, acciaio: 60, petrolio: 40 } }
+  fanteria: { name: 'Fanteria', branch: 'terra', att: 2, dif: 3, vel: 4, train: 2, req: null, cost: { denaro: 10, cibo: 5 } },
+  cavalleria: { name: 'Cavalleria', branch: 'terra', att: 4, dif: 2, vel: 12, train: 4, req: ['caserma', 1], cost: { denaro: 25, cibo: 10 } },
+  autoblindo: { name: 'Autoblindo', branch: 'terra', att: 5, dif: 5, vel: 20, train: 6, req: ['officina', 1], cost: { denaro: 40, acciaio: 15, petrolio: 5 } },
+  artiglieria: { name: 'Artiglieria', branch: 'terra', att: 10, dif: 3, vel: 3, train: 8, req: ['officina', 1], cost: { denaro: 60, acciaio: 30 } },
+  carroarmato: { name: 'Carro armato', branch: 'terra', att: 12, dif: 10, vel: 8, train: 12, req: ['officina', 2], cost: { denaro: 100, acciaio: 50, petrolio: 20 } },
+  caccia: { name: 'Caccia', branch: 'aria', att: 8, dif: 8, vel: 90, train: 10, req: ['aeroporto', 1], cost: { denaro: 90, acciaio: 30, petrolio: 30 } },
+  bombardiere: { name: 'Bombardiere', branch: 'aria', att: 20, dif: 4, vel: 70, train: 14, req: ['aeroporto', 2], cost: { denaro: 150, acciaio: 60, petrolio: 40 } },
+  sottomarino: { name: 'Sottomarino', branch: 'mare', att: 16, dif: 5, vel: 35, train: 14, req: ['cantiere', 1], cost: { denaro: 140, acciaio: 60, petrolio: 40 } },
+  cacciatorpediniere: { name: 'Cacciatorpediniere', branch: 'mare', att: 9, dif: 7, vel: 55, train: 12, req: ['cantiere', 1], cost: { denaro: 120, acciaio: 50, petrolio: 30 } },
+  incrociatore: { name: 'Incrociatore', branch: 'mare', att: 14, dif: 12, vel: 45, train: 18, req: ['cantiere', 2], cost: { denaro: 200, acciaio: 90, petrolio: 50 } },
+  corazzata: { name: 'Corazzata', branch: 'mare', att: 30, dif: 25, vel: 30, train: 26, req: ['cantiere', 3], cost: { denaro: 400, acciaio: 180, petrolio: 90 } }
 }
 
+const BUILDINGS = {
+  caserma: { name: 'Caserma', hours: 6, cost: { denaro: 80, legno: 60 }, info: 'sblocca la cavalleria, addestramento -15% per livello' },
+  officina: { name: 'Officina', hours: 10, cost: { denaro: 150, legno: 80, acciaio: 60 }, info: 'sblocca autoblindo, artiglieria (liv. 1) e carri armati (liv. 2)' },
+  aeroporto: { name: 'Aeroporto', hours: 14, cost: { denaro: 300, acciaio: 150, petrolio: 80 }, info: 'sblocca caccia (liv. 1) e bombardieri (liv. 2)' },
+  cantiere: { name: 'Cantiere navale', hours: 14, cost: { denaro: 300, legno: 150, acciaio: 120 }, info: 'solo paesi con il mare: sottomarini e cacciatorpediniere (liv. 1), incrociatori (2), corazzate (3)' },
+  industria: { name: 'Industria', hours: 8, cost: { denaro: 200, legno: 100, acciaio: 50 }, info: '+25% produzione per livello' },
+  fortezza: { name: 'Fortezza', hours: 12, cost: { denaro: 250, acciaio: 120 }, info: '+20% difesa per livello' }
+}
+
+const LANDLOCKED = new Set([
+  'Svizzera', 'Austria', 'Ungheria', 'Cechia', 'Slovacchia', 'Lussemburgo', 'Bielorussia', 'Moldavia', 'Serbia',
+  'Macedonia del Nord', 'Kazakistan', 'Uzbekistan', 'Afghanistan', 'Nepal', 'Mongolia', 'Mali', 'Bolivia', 'Etiopia'
+])
+
 const COUNTRIES = [
-  ['Regno Unito', 51.5, -0.1], ['Irlanda', 53.3, -6.3], ['Francia', 48.9, 2.4], ['Spagna', 40.4, -3.7],
-  ['Portogallo', 38.7, -9.1], ['Italia', 41.9, 12.5], ['Germania', 52.5, 13.4], ['Belgio', 50.8, 4.4],
-  ['Paesi Bassi', 52.4, 4.9], ['Lussemburgo', 49.6, 6.1], ['Svizzera', 46.9, 7.4], ['Austria', 48.2, 16.4],
-  ['Ungheria', 47.5, 19.0], ['Cechia', 50.1, 14.4], ['Slovacchia', 48.1, 17.1], ['Polonia', 52.2, 21.0],
-  ['Danimarca', 55.7, 12.6], ['Norvegia', 59.9, 10.7], ['Svezia', 59.3, 18.1], ['Finlandia', 60.2, 24.9],
-  ['Islanda', 64.1, -21.9], ['Estonia', 59.4, 24.8], ['Lettonia', 56.9, 24.1], ['Lituania', 54.7, 25.3],
-  ['Bielorussia', 53.9, 27.6], ['Ucraina', 50.5, 30.5], ['Moldavia', 47.0, 28.9], ['Romania', 44.4, 26.1],
-  ['Bulgaria', 42.7, 23.3], ['Serbia', 44.8, 20.5], ['Croazia', 45.8, 16.0], ['Slovenia', 46.1, 14.5],
-  ['Bosnia', 43.9, 18.4], ['Montenegro', 42.4, 19.3], ['Macedonia del Nord', 42.0, 21.4], ['Albania', 41.3, 19.8],
-  ['Grecia', 38.0, 23.7], ['Turchia', 39.9, 32.9], ['Russia', 55.8, 37.6],
-  ['Arabia Saudita', 24.7, 46.7], ['Iraq', 33.3, 44.4], ['Iran', 35.7, 51.4], ['Siria', 33.5, 36.3],
-  ['Israele', 31.8, 35.2], ['Egitto', 30.0, 31.2], ['Yemen', 15.4, 44.2], ['Oman', 23.6, 58.4],
-  ['Emirati Arabi', 24.5, 54.4],
-  ['Afghanistan', 34.5, 69.2], ['Pakistan', 33.7, 73.1], ['India', 28.6, 77.2], ['Bangladesh', 23.8, 90.4],
-  ['Sri Lanka', 6.9, 79.9], ['Nepal', 27.7, 85.3], ['Cina', 39.9, 116.4], ['Giappone', 35.7, 139.7],
-  ['Corea del Sud', 37.6, 127.0], ['Corea del Nord', 39.0, 125.8], ['Mongolia', 47.9, 106.9],
-  ['Kazakistan', 51.2, 71.4], ['Uzbekistan', 41.3, 69.2], ['Thailandia', 13.8, 100.5], ['Vietnam', 21.0, 105.8],
-  ['Indonesia', -6.2, 106.8], ['Filippine', 14.6, 121.0], ['Malesia', 3.1, 101.7], ['Birmania', 19.8, 96.1],
-  ['Marocco', 34.0, -6.8], ['Algeria', 36.8, 3.1], ['Tunisia', 36.8, 10.2], ['Libia', 32.9, 13.2],
-  ['Sudan', 15.6, 32.5], ['Etiopia', 9.0, 38.7], ['Kenya', -1.3, 36.8], ['Tanzania', -6.8, 39.3],
-  ['Nigeria', 9.1, 7.5], ['Ghana', 5.6, -0.2], ["Costa d'Avorio", 6.8, -5.3], ['Senegal', 14.7, -17.5],
-  ['Mali', 12.6, -8.0], ['Congo', -4.3, 15.3], ['Angola', -8.8, 13.2], ['Sudafrica', -25.7, 28.2],
-  ['Mozambico', -25.97, 32.6], ['Madagascar', -18.9, 47.5], ['Camerun', 3.9, 11.5], ['Somalia', 2.0, 45.3],
-  ['Stati Uniti', 38.9, -77.0], ['Canada', 45.4, -75.7], ['Messico', 19.4, -99.1], ['Cuba', 23.1, -82.4],
-  ['Brasile', -15.8, -47.9], ['Argentina', -34.6, -58.4], ['Cile', -33.4, -70.7], ['Perù', -12.0, -77.0],
-  ['Colombia', 4.7, -74.1], ['Venezuela', 10.5, -66.9], ['Bolivia', -16.5, -68.1],
-  ['Australia', -35.3, 149.1], ['Nuova Zelanda', -41.3, 174.8]
+  ['Regno Unito', 51.5, -0.1, 826], ['Irlanda', 53.3, -6.3, 372], ['Francia', 48.9, 2.4, 250], ['Spagna', 40.4, -3.7, 724],
+  ['Portogallo', 38.7, -9.1, 620], ['Italia', 41.9, 12.5, 380], ['Germania', 52.5, 13.4, 276], ['Belgio', 50.8, 4.4, 56],
+  ['Paesi Bassi', 52.4, 4.9, 528], ['Lussemburgo', 49.6, 6.1, 442], ['Svizzera', 46.9, 7.4, 756], ['Austria', 48.2, 16.4, 40],
+  ['Ungheria', 47.5, 19.0, 348], ['Cechia', 50.1, 14.4, 203], ['Slovacchia', 48.1, 17.1, 703], ['Polonia', 52.2, 21.0, 616],
+  ['Danimarca', 55.7, 12.6, 208], ['Norvegia', 59.9, 10.7, 578], ['Svezia', 59.3, 18.1, 752], ['Finlandia', 60.2, 24.9, 246],
+  ['Islanda', 64.1, -21.9, 352], ['Estonia', 59.4, 24.8, 233], ['Lettonia', 56.9, 24.1, 428], ['Lituania', 54.7, 25.3, 440],
+  ['Bielorussia', 53.9, 27.6, 112], ['Ucraina', 50.5, 30.5, 804], ['Moldavia', 47.0, 28.9, 498], ['Romania', 44.4, 26.1, 642],
+  ['Bulgaria', 42.7, 23.3, 100], ['Serbia', 44.8, 20.5, 688], ['Croazia', 45.8, 16.0, 191], ['Slovenia', 46.1, 14.5, 705],
+  ['Bosnia', 43.9, 18.4, 70], ['Montenegro', 42.4, 19.3, 499], ['Macedonia del Nord', 42.0, 21.4, 807], ['Albania', 41.3, 19.8, 8],
+  ['Grecia', 38.0, 23.7, 300], ['Turchia', 39.9, 32.9, 792], ['Russia', 55.8, 37.6, 643],
+  ['Arabia Saudita', 24.7, 46.7, 682], ['Iraq', 33.3, 44.4, 368], ['Iran', 35.7, 51.4, 364], ['Siria', 33.5, 36.3, 760],
+  ['Israele', 31.8, 35.2, 376], ['Egitto', 30.0, 31.2, 818], ['Yemen', 15.4, 44.2, 887], ['Oman', 23.6, 58.4, 512],
+  ['Emirati Arabi', 24.5, 54.4, 784],
+  ['Afghanistan', 34.5, 69.2, 4], ['Pakistan', 33.7, 73.1, 586], ['India', 28.6, 77.2, 356], ['Bangladesh', 23.8, 90.4, 50],
+  ['Sri Lanka', 6.9, 79.9, 144], ['Nepal', 27.7, 85.3, 524], ['Cina', 39.9, 116.4, 156], ['Giappone', 35.7, 139.7, 392],
+  ['Corea del Sud', 37.6, 127.0, 410], ['Corea del Nord', 39.0, 125.8, 408], ['Mongolia', 47.9, 106.9, 496],
+  ['Kazakistan', 51.2, 71.4, 398], ['Uzbekistan', 41.3, 69.2, 860], ['Thailandia', 13.8, 100.5, 764], ['Vietnam', 21.0, 105.8, 704],
+  ['Indonesia', -6.2, 106.8, 360], ['Filippine', 14.6, 121.0, 608], ['Malesia', 3.1, 101.7, 458], ['Birmania', 19.8, 96.1, 104],
+  ['Marocco', 34.0, -6.8, 504], ['Algeria', 36.8, 3.1, 12], ['Tunisia', 36.8, 10.2, 788], ['Libia', 32.9, 13.2, 434],
+  ['Sudan', 15.6, 32.5, 729], ['Etiopia', 9.0, 38.7, 231], ['Kenya', -1.3, 36.8, 404], ['Tanzania', -6.8, 39.3, 834],
+  ['Nigeria', 9.1, 7.5, 566], ['Ghana', 5.6, -0.2, 288], ["Costa d'Avorio", 6.8, -5.3, 384], ['Senegal', 14.7, -17.5, 686],
+  ['Mali', 12.6, -8.0, 466], ['Congo', -4.3, 15.3, 180], ['Angola', -8.8, 13.2, 24], ['Sudafrica', -25.7, 28.2, 710],
+  ['Mozambico', -25.97, 32.6, 508], ['Madagascar', -18.9, 47.5, 450], ['Camerun', 3.9, 11.5, 120], ['Somalia', 2.0, 45.3, 706],
+  ['Stati Uniti', 38.9, -77.0, 840], ['Canada', 45.4, -75.7, 124], ['Messico', 19.4, -99.1, 484], ['Cuba', 23.1, -82.4, 192],
+  ['Brasile', -15.8, -47.9, 76], ['Argentina', -34.6, -58.4, 32], ['Cile', -33.4, -70.7, 152], ['Perù', -12.0, -77.0, 604],
+  ['Colombia', 4.7, -74.1, 170], ['Venezuela', 10.5, -66.9, 862], ['Bolivia', -16.5, -68.1, 68],
+  ['Australia', -35.3, 149.1, 36], ['Nuova Zelanda', -41.3, 174.8, 554]
 ]
+
+const NAME_FALLBACK = { France: 250, Norway: 578, Somalia: 706, Macedonia: 807, 'North Macedonia': 807 }
+const PALETTE = ['#e63946', '#f4a261', '#4361ee', '#b5179e', '#ffd166', '#06d6a0', '#ef476f', '#8338ec', '#118ab2', '#fb8500', '#90be6d', '#c77dff']
 
 const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '')
 
@@ -69,9 +97,9 @@ function hashString(value) {
 }
 
 const COUNTRY_MAP = {}
-for (const [name, lat, lon] of COUNTRIES) {
+for (const [name, lat, lon, iso] of COUNTRIES) {
   const key = norm(name)
-  COUNTRY_MAP[key] = { key, name, lat, lon, richness: 0.7 + (hashString(key) % 81) / 100 }
+  COUNTRY_MAP[key] = { key, name, lat, lon, iso, landlocked: LANDLOCKED.has(name), richness: 0.7 + (hashString(key) % 81) / 100 }
 }
 const COUNTRY_KEYS = Object.keys(COUNTRY_MAP)
 
@@ -85,11 +113,16 @@ function findCountry(query) {
   return { matches: hits.map((x) => COUNTRY_MAP[x].name) }
 }
 
-function findUnit(query) {
-  const k = norm(query)
+const findUnit = (q) => {
+  const k = norm(q)
   if (!k) return null
-  if (UNITS[k]) return k
-  return Object.keys(UNITS).find((x) => x.startsWith(k)) || null
+  return UNITS[k] ? k : Object.keys(UNITS).find((x) => x.startsWith(k)) || null
+}
+
+const findBuilding = (q) => {
+  const k = norm(q)
+  if (!k) return null
+  return BUILDINGS[k] ? k : Object.keys(BUILDINGS).find((x) => x.startsWith(k)) || null
 }
 
 function distanceKm(a, b) {
@@ -115,21 +148,31 @@ const saveDB = () => {
 
 function getGame(chat) {
   if (!db.games[chat]) {
-    db.games[chat] = { speed: DEFAULT_SPEED, players: {}, territories: {}, armies: [], nextArmy: 1, alliances: [], proposals: [] }
+    db.games[chat] = { speed: DEFAULT_SPEED, players: {}, territories: {}, armies: [], nextArmy: 1, alliances: [], wars: [], proposals: [] }
   }
-  return db.games[chat]
+  const g = db.games[chat]
+  g.wars ||= []
+  g.alliances ||= []
+  g.proposals ||= []
+  g.armies ||= []
+  return g
 }
 
 function getTerritory(game, key) {
-  if (!game.territories[key]) {
-    game.territories[key] = { owner: null, troops: { fanteria: 10 + (hashString(key) % 21) } }
-  }
-  return game.territories[key]
+  let t = game.territories[key]
+  if (!t) t = game.territories[key] = { owner: null, troops: { fanteria: 10 + (hashString(key) % 21) } }
+  t.buildings ||= {}
+  t.queue ||= []
+  if (t.build === undefined) t.build = null
+  return t
 }
 
 const owned = (game, jid) => Object.keys(game.territories).filter((k) => game.territories[k].owner === jid)
 const tag = (jid) => `@${String(jid).split('@')[0]}`
-const allied = (game, a, b) => game.alliances.some((p) => p.includes(a) && p.includes(b))
+const pairHas = (list, a, b) => list.some((p) => p.includes(a) && p.includes(b))
+const allied = (game, a, b) => pairHas(game.alliances, a, b)
+const atWar = (game, a, b) => pairHas(game.wars, a, b)
+const level = (t, type) => (t.buildings && t.buildings[type]) || 0
 
 function addUnits(target, units) {
   for (const [u, n] of Object.entries(units)) target[u] = (target[u] || 0) + n
@@ -146,6 +189,7 @@ const totalUnits = (units) => Object.values(units).reduce((a, b) => a + b, 0)
 const fmtUnits = (units) => Object.entries(units).map(([u, n]) => `${n} ${UNITS[u]?.name || u}`).join(', ') || 'nessuna truppa'
 const power = (units, field) => Object.entries(units).reduce((sum, [u, n]) => sum + n * (UNITS[u]?.[field] || 0), 0)
 const fmtRes = (obj) => Object.entries(obj).map(([r, v]) => `${RES_EMOJI[r] || ''}${v} ${r}`).join(' · ')
+const gameMs = (game, hours) => (hours / game.speed) * 60000
 
 function formatMs(ms) {
   const totalMin = Math.max(0, Math.ceil(ms / 60000))
@@ -164,7 +208,8 @@ function accrue(game, jid) {
   player.last = now
   if (gameHours <= 0) return
   for (const key of owned(game, jid)) {
-    const rich = COUNTRY_MAP[key]?.richness || 1
+    const t = getTerritory(game, key)
+    const rich = (COUNTRY_MAP[key]?.richness || 1) * (1 + 0.25 * level(t, 'industria'))
     for (const r of RES) player.res[r] = Math.min(RES_CAP, (player.res[r] || 0) + BASE_PROD[r] * rich * gameHours)
   }
 }
@@ -178,25 +223,26 @@ function armySpeed(units) {
 
 function travelMs(game, fromKey, toKey, units) {
   const km = distanceKm(COUNTRY_MAP[fromKey], COUNTRY_MAP[toKey])
-  return (km / armySpeed(units) / game.speed) * 60000
+  return gameMs(game, km / armySpeed(units))
 }
 
 function survivors(units, lossFrac) {
   const out = {}
-  for (const [u, n] of Object.entries(units)) {
+  const entries = Object.entries(units)
+  for (const [u, n] of entries) {
     const s = Math.round(n * (1 - lossFrac))
     if (s > 0) out[u] = s
   }
-  if (!Object.keys(out).length) {
-    const biggest = Object.entries(units).sort((a, b) => b[1] - a[1])[0]
-    if (biggest) out[biggest[0]] = 1
+  if (!Object.keys(out).length && entries.length) {
+    const biggest = entries.sort((a, b) => b[1] - a[1])[0]
+    out[biggest[0]] = 1
   }
   return out
 }
 
-function battle(att, def) {
+function battle(att, def, fort = 0) {
   const A = power(att, 'att') * (0.85 + Math.random() * 0.3)
-  const D = power(def, 'dif') * 1.2 * (0.85 + Math.random() * 0.3)
+  const D = power(def, 'dif') * 1.2 * (1 + 0.2 * fort) * (0.85 + Math.random() * 0.3)
   if (A > D) {
     const loss = A > 0 ? Math.min(0.9, (0.8 * D) / A) : 0
     return { attWins: true, attSurv: survivors(att, loss), defSurv: {}, A: Math.round(A), D: Math.round(D) }
@@ -205,36 +251,80 @@ function battle(att, def) {
   return { attWins: false, attSurv: {}, defSurv: survivors(def, loss), A: Math.round(A), D: Math.round(D) }
 }
 
+function bombard(att, def, fort = 0) {
+  const A = power(att, 'att') * (0.85 + Math.random() * 0.3)
+  const D = power(def, 'dif') * 1.2 * (1 + 0.2 * fort) * (0.85 + Math.random() * 0.3)
+  if (A > D) {
+    const defLoss = D > 0 ? Math.min(0.9, (0.6 * A) / D) : 0.9
+    const attLoss = A > 0 ? Math.min(0.5, (0.4 * D) / A) : 0
+    return { win: true, attSurv: survivors(att, attLoss), defSurv: Object.keys(def).length ? survivors(def, defLoss) : {}, A: Math.round(A), D: Math.round(D) }
+  }
+  const defLoss = D > 0 ? Math.min(0.5, (0.3 * A) / D) : 0
+  return { win: false, attSurv: {}, defSurv: survivors(def, defLoss), A: Math.round(A), D: Math.round(D) }
+}
+
+function seize(t, newOwner, troops) {
+  t.owner = newOwner
+  t.troops = troops
+  t.queue = []
+  t.build = null
+  for (const b of Object.keys(t.buildings)) {
+    t.buildings[b] -= 1
+    if (t.buildings[b] <= 0) delete t.buildings[b]
+  }
+}
+
 function resolveArmy(game, army) {
   const dest = COUNTRY_MAP[army.to]
   const owner = army.owner
   const mentions = [owner]
   const player = game.players[owner]
-  const home = () => owned(game, owner)[0]
+  const homeKey = () => (owned(game, owner).includes(army.from) ? army.from : owned(game, owner)[0])
 
-  if (!player || !home()) return { text: `💀 L'esercito di ${tag(owner)} diretto in *${dest.name}* si è disperso: non ha più territori.`, mentions }
+  if (!player || !homeKey()) {
+    return { text: `💀 L'esercito di ${tag(owner)} diretto in *${dest.name}* si è disperso: non ha più territori.`, mentions }
+  }
 
   const t = getTerritory(game, army.to)
+  const goHome = (why) => {
+    const home = homeKey()
+    addUnits(getTerritory(game, home).troops, army.units)
+    return { text: `↩️ ${tag(owner)}: ${why} L'esercito è tornato in *${COUNTRY_MAP[home].name}*.`, mentions }
+  }
 
   if (t.owner === owner) {
     addUnits(t.troops, army.units)
     return { text: `✅ ${tag(owner)}: rinforzi arrivati in *${dest.name}* (${fmtUnits(army.units)}).`, mentions }
   }
 
-  if (t.owner && allied(game, owner, t.owner)) {
-    addUnits(getTerritory(game, home()).troops, army.units)
-    return { text: `🤝 ${tag(owner)}: *${dest.name}* appartiene a un alleato, l'esercito è tornato a casa.`, mentions }
-  }
+  if (t.owner && allied(game, owner, t.owner)) return goHome(`*${dest.name}* appartiene a un alleato.`)
+  if (t.owner && !atWar(game, owner, t.owner)) return goHome(`non siete in guerra con ${tag(t.owner)}.`)
 
   const defender = t.owner
-  const result = battle(army.units, t.troops)
-  const who = defender ? tag(defender) : 'la guarnigione locale'
   if (defender) mentions.push(defender)
-  const stats = `⚔️ Attacco ${result.A} vs Difesa ${result.D}`
+  const who = defender ? tag(defender) : 'la guarnigione locale'
+  const fort = level(t, 'fortezza')
+  const navalOnly = Object.keys(army.units).every((u) => UNITS[u].branch === 'mare')
+
+  if (navalOnly) {
+    const r = bombard(army.units, t.troops, fort)
+    t.troops = r.defSurv
+    const stats = `⚔️ Attacco ${r.A} vs Difesa ${r.D}`
+    if (r.win) {
+      addUnits(getTerritory(game, homeKey()).troops, r.attSurv)
+      return {
+        text: `🚢 Bombardamento navale su *${dest.name}* di ${tag(owner)} contro ${who}!\n${stats}\nDifensori rimasti: ${fmtUnits(r.defSurv)}\nLa flotta è rientrata (${fmtUnits(r.attSurv)}). Per conquistare servono truppe di terra.`,
+        mentions
+      }
+    }
+    return { text: `🌊 La flotta di ${tag(owner)} è stata respinta da *${dest.name}* e distrutta.\n${stats}`, mentions }
+  }
+
+  const result = battle(army.units, t.troops, fort)
+  const stats = `⚔️ Attacco ${result.A} vs Difesa ${result.D}${fort ? ` (fortezza liv. ${fort})` : ''}`
 
   if (result.attWins) {
-    t.owner = owner
-    t.troops = result.attSurv
+    seize(t, owner, result.attSurv)
     let extra = ''
     if (defender) {
       const left = owned(game, defender)
@@ -242,7 +332,7 @@ function resolveArmy(game, army) {
       else if (game.players[defender].capital === army.to) game.players[defender].capital = left[0]
     }
     return {
-      text: `🏴 *${dest.name}* conquistata da ${tag(owner)} contro ${who}!\n${stats}\nSopravvissuti: ${fmtUnits(result.attSurv)}${extra}`,
+      text: `🏴 *${dest.name}* conquistata da ${tag(owner)} contro ${who}!\n${stats}\nSopravvissuti: ${fmtUnits(result.attSurv)}\nGli edifici hanno perso un livello.${extra}`,
       mentions
     }
   }
@@ -257,18 +347,50 @@ function resolveArmy(game, army) {
 const timers = new Map()
 let restored = false
 
+function dueEvents(game, now) {
+  const events = []
+  for (const [key, t0] of Object.entries(game.territories)) {
+    const t = getTerritory(game, key)
+    if (t.build && t.build.finishAt <= now) events.push({ at: t.build.finishAt, type: 'build', key })
+    for (const q of t.queue) if (q.finishAt <= now) events.push({ at: q.finishAt, type: 'train', key, q })
+  }
+  for (const a of game.armies) if (a.arriveAt <= now) events.push({ at: a.arriveAt, type: 'army', army: a })
+  return events.sort((a, b) => a.at - b.at)
+}
+
 async function settle(conn, chat) {
   const game = db.games[chat]
   if (!game) return
   const now = Date.now()
-  const due = game.armies.filter((a) => a.arriveAt <= now).sort((a, b) => a.arriveAt - b.arriveAt)
-  if (due.length) {
-    game.armies = game.armies.filter((a) => a.arriveAt > now)
-    const messages = due.map((army) => resolveArmy(game, army))
-    saveDB()
-    for (const msg of messages) {
-      try { await conn.sendMessage(chat, { text: msg.text, mentions: msg.mentions }) } catch (e) { console.error('[sg] invio fallito:', e.message) }
+  const events = dueEvents(game, now)
+  const messages = []
+
+  for (const ev of events) {
+    if (ev.type === 'build') {
+      const t = getTerritory(game, ev.key)
+      if (!t.build) continue
+      const { type, level: lv } = t.build
+      t.buildings[type] = lv
+      t.build = null
+      if (t.owner) messages.push({ text: `🏗️ ${tag(t.owner)}: *${BUILDINGS[type].name}* livello ${lv} completata in *${COUNTRY_MAP[ev.key].name}*.`, mentions: [t.owner] })
+    } else if (ev.type === 'train') {
+      const t = getTerritory(game, ev.key)
+      const idx = t.queue.indexOf(ev.q)
+      if (idx < 0) continue
+      t.queue.splice(idx, 1)
+      addUnits(t.troops, { [ev.q.unit]: ev.q.n })
+      if (t.owner) messages.push({ text: `🪖 ${tag(t.owner)}: addestrati *${ev.q.n} ${UNITS[ev.q.unit].name}* in *${COUNTRY_MAP[ev.key].name}*.`, mentions: [t.owner] })
+    } else if (ev.type === 'army') {
+      const idx = game.armies.indexOf(ev.army)
+      if (idx < 0) continue
+      game.armies.splice(idx, 1)
+      messages.push(resolveArmy(game, ev.army))
     }
+  }
+
+  if (events.length) saveDB()
+  for (const msg of messages) {
+    try { await conn.sendMessage(chat, { text: msg.text, mentions: msg.mentions }) } catch (e) { console.error('[sg] invio fallito:', e.message) }
   }
   rearm(conn, chat)
 }
@@ -278,9 +400,14 @@ function rearm(conn, chat) {
   if (old) clearTimeout(old)
   timers.delete(chat)
   const game = db.games[chat]
-  if (!game || !game.armies.length) return
-  const next = Math.min(...game.armies.map((a) => a.arriveAt))
-  const delay = Math.min(MAX_TIMEOUT, Math.max(500, next - Date.now() + 500))
+  if (!game) return
+  const times = game.armies.map((a) => a.arriveAt)
+  for (const t of Object.values(game.territories)) {
+    if (t.build) times.push(t.build.finishAt)
+    for (const q of t.queue || []) times.push(q.finishAt)
+  }
+  if (!times.length) return
+  const delay = Math.min(MAX_TIMEOUT, Math.max(500, Math.min(...times) - Date.now() + 500))
   timers.set(chat, setTimeout(() => settle(conn, chat), delay))
 }
 
@@ -290,7 +417,51 @@ function restoreAll(conn) {
   for (const chat of Object.keys(db.games)) settle(conn, chat)
 }
 
+// ---------------- Rendering immagini (Browserless) ----------------
+
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+let workingEndpoint = null
+
+function endpoints() {
+  const list = [
+    global.browserlessUrl,
+    'https://chrome.browserless.io',
+    'https://production-sfo.browserless.io',
+    'https://production-lon.browserless.io',
+    'https://production-ams.browserless.io'
+  ].filter(Boolean).map((u) => String(u).replace(/\/+$/, ''))
+  const uniq = [...new Set(list)]
+  if (workingEndpoint) return [workingEndpoint, ...uniq.filter((u) => u !== workingEndpoint)]
+  return uniq
+}
+
+async function renderHtml(html, width, height) {
+  const key = global.browserless
+  if (!key || typeof key !== 'string') throw new Error('global.browserless non è una stringa con la chiave API')
+
+  const errors = []
+  for (const base of endpoints()) {
+    try {
+      const response = await axios.post(
+        `${base}/screenshot?token=${key}`,
+        { html, options: { type: 'jpeg', quality: 90 }, viewport: { width, height } },
+        { responseType: 'arraybuffer', timeout: 40000 }
+      )
+      const buffer = Buffer.from(response.data)
+      if (buffer.length) {
+        workingEndpoint = base
+        return buffer
+      }
+      errors.push(`${base}: risposta vuota`)
+    } catch (e) {
+      const status = e?.response?.status
+      const body = e?.response?.data ? Buffer.from(e.response.data).toString('utf8').slice(0, 120) : ''
+      errors.push(`${base.replace('https://', '')}: ${status || e.message}${body ? ` ${body}` : ''}`)
+    }
+  }
+  console.error('[sg] browserless non disponibile:\n' + errors.join('\n'))
+  throw new Error(errors[0] || 'nessun endpoint')
+}
 
 function cardHtml({ title, sub, rows }) {
   const body = rows.map(([k, v]) => `<div class="row"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')
@@ -316,51 +487,239 @@ function cardHtml({ title, sub, rows }) {
 }
 
 async function sendCard(conn, m, card, mentions = []) {
-  if (BROWSERLESS_KEY) {
-    try {
-      const response = await axios.post(
-        `https://chrome.browserless.io/screenshot?token=${BROWSERLESS_KEY}`,
-        {
-          html: cardHtml(card),
-          options: { type: 'jpeg', quality: 92 },
-          viewport: { width: 800, height: Math.min(1600, 250 + card.rows.length * 50) }
-        },
-        { responseType: 'arraybuffer', timeout: 30000 }
-      )
-      const buffer = Buffer.from(response.data)
-      if (buffer.length) return conn.sendMessage(m.chat, { image: buffer, caption: `🎖️ ${card.title}` }, { quoted: m })
-    } catch (e) {
-      console.error('[sg] browserless fallito, invio testo:', e?.message || e)
+  let reason = ''
+  try {
+    const buffer = await renderHtml(cardHtml(card), 800, Math.min(1600, 250 + card.rows.length * 50))
+    return conn.sendMessage(m.chat, { image: buffer, caption: `🎖️ ${card.title}` }, { quoted: m })
+  } catch (e) {
+    reason = e?.message || String(e)
+  }
+  const text = `🎖️ *${card.title}*${card.sub ? `\n_${card.sub}_` : ''}\n\n` + card.rows.map(([k, v]) => `• ${k}: *${v}*`).join('\n') + `\n\n⚠️ _Immagine non disponibile: ${reason.slice(0, 160)}_`
+  return conn.sendMessage(m.chat, { text, mentions }, { quoted: m })
+}
+
+// ---------------- Mappa del mondo ----------------
+
+const MAP_W = 1600
+const LAT_MAX = 84
+const LAT_MIN = -58
+const MAP_H = Math.round((MAP_W * (LAT_MAX - LAT_MIN)) / 360)
+
+const project = (lon, lat) => [
+  ((lon + 180) / 360) * MAP_W,
+  Math.max(0, Math.min(MAP_H, ((LAT_MAX - lat) / (LAT_MAX - LAT_MIN)) * MAP_H))
+]
+
+let world = undefined
+
+function decodeTopology(topo) {
+  const [sx, sy] = topo.transform.scale
+  const [tx, ty] = topo.transform.translate
+  const arcs = topo.arcs.map((arc) => {
+    let x = 0
+    let y = 0
+    return arc.map(([dx, dy]) => {
+      x += dx
+      y += dy
+      return [x * sx + tx, y * sy + ty]
+    })
+  })
+
+  const ringPoints = (indexes) => {
+    const pts = []
+    for (const i of indexes) {
+      const a = i < 0 ? arcs[~i].slice().reverse() : arcs[i]
+      for (let k = pts.length ? 1 : 0; k < a.length; k++) pts.push(a[k])
+    }
+    return pts
+  }
+
+  const ringPath = (indexes) => {
+    const pts = ringPoints(indexes)
+    let d = ''
+    let lastKey = ''
+    let count = 0
+    for (const [lon, lat] of pts) {
+      const [x, y] = project(lon, lat)
+      const rx = Math.round(x * 10) / 10
+      const ry = Math.round(y * 10) / 10
+      const k = `${rx},${ry}`
+      if (k === lastKey) continue
+      d += `${count ? 'L' : 'M'}${rx},${ry}`
+      lastKey = k
+      count++
+    }
+    return count >= 3 ? `${d}Z` : ''
+  }
+
+  const geomPath = (g) => {
+    if (g.type === 'Polygon') return g.arcs.map(ringPath).join('')
+    if (g.type === 'MultiPolygon') return g.arcs.map((poly) => poly.map(ringPath).join('')).join('')
+    return ''
+  }
+
+  const playable = new Set(COUNTRIES.map((c) => c[3]))
+  const byIso = new Map()
+  let other = ''
+  for (const g of topo.objects.countries.geometries) {
+    let iso = Number(g.id)
+    if (!Number.isFinite(iso) || iso < 0) iso = NAME_FALLBACK[g.properties?.name]
+    if (iso === 10) continue
+    const d = geomPath(g)
+    if (!d) continue
+    if (playable.has(iso)) byIso.set(iso, (byIso.get(iso) || '') + d)
+    else other += d
+  }
+  return { byIso, other }
+}
+
+async function loadWorld() {
+  if (world !== undefined) return world
+  let topo = null
+  try {
+    if (fs.existsSync(WORLD_PATH)) topo = JSON.parse(fs.readFileSync(WORLD_PATH, 'utf-8'))
+  } catch {
+    topo = null
+  }
+  if (!topo) {
+    for (const url of WORLD_URLS) {
+      try {
+        const res = await axios.get(url, { timeout: 20000 })
+        if (res.data?.objects?.countries) {
+          topo = res.data
+          try { fs.writeFileSync(WORLD_PATH, JSON.stringify(topo)) } catch {}
+          break
+        }
+      } catch (e) {
+        console.error('[sg] download mappa fallito:', url, e.message)
+      }
     }
   }
-  const text = `🎖️ *${card.title}*${card.sub ? `\n_${card.sub}_` : ''}\n\n` + card.rows.map(([k, v]) => `• ${k}: *${v}*`).join('\n')
-  return conn.sendMessage(m.chat, { text, mentions }, { quoted: m })
+  try {
+    world = topo ? decodeTopology(topo) : null
+  } catch (e) {
+    console.error('[sg] mappa non decodificabile:', e.message)
+    world = null
+  }
+  return world
+}
+
+function playerColor(game, jid) {
+  const p = game.players[jid]
+  if (p && p.ci === undefined) p.ci = Object.keys(game.players).indexOf(jid)
+  return PALETTE[((p?.ci ?? hashString(jid)) % PALETTE.length + PALETTE.length) % PALETTE.length]
+}
+
+async function displayName(conn, jid) {
+  try {
+    const n = await conn.getName?.(jid)
+    if (n && typeof n === 'string' && !n.includes('@')) return n
+  } catch {}
+  return `+${String(jid).split('@')[0]}`
+}
+
+async function buildMapHtml(conn, game) {
+  const w = await loadWorld()
+  const colorOf = {}
+  const activePlayers = Object.keys(game.players).filter((id) => owned(game, id).length)
+  for (const id of activePlayers) colorOf[id] = playerColor(game, id)
+
+  let paths = ''
+  if (w) {
+    paths += `<path d="${w.other}" fill="#2b3340" stroke="#0f1722" stroke-width="0.6"/>`
+    for (const c of COUNTRIES) {
+      const d = w.byIso.get(c[3])
+      if (!d) continue
+      const t = game.territories[norm(c[0])]
+      const fill = t?.owner ? colorOf[t.owner] || '#888' : '#2f9e5b'
+      paths += `<path d="${d}" fill="${fill}" stroke="#0f1722" stroke-width="0.6"/>`
+    }
+  }
+
+  let lines = ''
+  for (const a of game.armies) {
+    const from = COUNTRY_MAP[a.from]
+    const to = COUNTRY_MAP[a.to]
+    if (!from || !to) continue
+    const [x1, y1] = project(from.lon, from.lat)
+    const [x2, y2] = project(to.lon, to.lat)
+    lines += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${colorOf[a.owner] || '#fff'}" stroke-width="2.5" stroke-dasharray="7 5" opacity="0.9"/>`
+    lines += `<circle cx="${x2}" cy="${y2}" r="5" fill="none" stroke="${colorOf[a.owner] || '#fff'}" stroke-width="2"/>`
+  }
+
+  let dots = ''
+  let labels = ''
+  for (const c of COUNTRIES) {
+    const [x, y] = project(c[2], c[1])
+    const t = game.territories[norm(c[0])]
+    if (t?.owner) {
+      dots += `<circle cx="${x}" cy="${y}" r="5" fill="${colorOf[t.owner] || '#fff'}" stroke="#fff" stroke-width="1.5"/>`
+      labels += `<text x="${x + 8}" y="${y + 4}" font-size="12" font-weight="700" fill="#fff" stroke="#0b0f14" stroke-width="3" paint-order="stroke">${esc(c[0])}</text>`
+    } else {
+      dots += `<circle cx="${x}" cy="${y}" r="${w ? 2.4 : 4.5}" fill="#9be7b6" stroke="#0b0f14" stroke-width="${w ? 0.8 : 1}"/>`
+    }
+  }
+
+  const taken = COUNTRIES.filter((c) => game.territories[norm(c[0])]?.owner).length
+  const names = {}
+  for (const id of activePlayers) names[id] = await displayName(conn, id)
+  const legend = activePlayers.map((id) => `<div class="pl"><span class="sw" style="background:${colorOf[id]}"></span>${esc(names[id])} <b>${owned(game, id).length}</b></div>`).join('')
+  const legendRows = Math.max(1, Math.ceil(activePlayers.length / 4))
+  const height = 78 + MAP_H + 64 + legendRows * 34
+
+  const html = `<html><head><meta charset="utf-8"/><style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: ${MAP_W}px; background: #0b1520; font-family: 'Segoe UI', Arial, sans-serif; color: #fff; }
+    .head { height: 78px; padding: 18px 28px; display: flex; justify-content: space-between; align-items: center; background: #121821; }
+    .head h1 { font-size: 30px; letter-spacing: 1px; }
+    .head span { color: #c9a227; font-weight: 700; font-size: 20px; }
+    svg { display: block; background: #0f2233; }
+    .foot { padding: 14px 28px; background: #121821; }
+    .key { display: flex; gap: 22px; font-size: 15px; color: #c3cbd3; margin-bottom: 10px; }
+    .key i { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 6px; vertical-align: -2px; }
+    .pls { display: flex; flex-wrap: wrap; gap: 8px 26px; font-size: 17px; }
+    .pl .sw { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 8px; vertical-align: -2px; border: 1.5px solid #fff; }
+    .pl b { color: #c9a227; margin-left: 4px; }
+  </style></head><body>
+    <div class="head"><h1>SUPREMACY 888 · MAPPA</h1><span>${taken}/${COUNTRIES.length} paesi occupati</span></div>
+    <svg width="${MAP_W}" height="${MAP_H}" viewBox="0 0 ${MAP_W} ${MAP_H}" xmlns="http://www.w3.org/2000/svg">${paths}${lines}${dots}${labels}</svg>
+    <div class="foot">
+      <div class="key"><span><i style="background:#2f9e5b"></i>Libero</span><span><i style="background:#e63946"></i>Occupato</span><span><i style="background:#2b3340"></i>Non giocabile</span><span>- - - Esercito in marcia</span></div>
+      <div class="pls">${legend || '<span style="color:#8d97a1">Nessun giocatore: usa .sg scegli &lt;paese&gt;</span>'}</div>
+    </div>
+  </body></html>`
+
+  return { html, height, taken, hasShapes: Boolean(w), names, activePlayers }
 }
 
 function helpText(p) {
   return `🎖️ *SUPREMACY 888*
-Scegli una nazione, produci risorse, recluta truppe e conquista il mondo.
+Scegli una nazione, costruisci, addestra, dichiara guerra e conquista il mondo.
 
-🌍 *Paesi*
-${p}sg paesi [pagina] → i 100 paesi (🟢 liberi, 🔴 occupati)
-${p}sg scegli <paese> → inizia la partita
-${p}sg info <paese> → distanza, produzione, proprietario
+🌍 *Mondo*
+${p}sg paesi → mappa con paesi liberi e occupati
+${p}sg lista [pagina] → elenco dei 100 paesi
+${p}sg scegli <paese> · ${p}sg info <paese>
 
-📊 *Il tuo impero*
-${p}sg stato → risorse e riepilogo
-${p}sg truppe → truppe per territorio
-${p}sg eserciti → eserciti in marcia
-${p}sg classifica
+📊 *Impero*
+${p}sg stato · ${p}sg truppe · ${p}sg eserciti
+${p}sg costruzioni · ${p}sg coda · ${p}sg classifica
 
-⚔️ *Truppe*
-${p}sg unita → statistiche e costi
-${p}sg recluta <unità> <n>
-${p}sg muovi fanteria 10, cavalleria 5 | Francia
-${p}sg muovi fanteria 10 | Francia | Germania (da un territorio preciso)
+🏗️ *Costruzioni*
+${p}sg edifici → elenco e costi
+${p}sg costruisci officina [| territorio]
+
+🪖 *Truppe*
+${p}sg unita → statistiche, costi, requisiti
+${p}sg recluta fanteria 20 [| territorio]
+${p}sg muovi fanteria 10, cavalleria 5 | Francia [| partenza]
+
+⚔️ *Diplomazia*
+${p}sg guerra @utente · ${p}sg pace @utente
+${p}sg alleanza @utente · ${p}sg accetta · ${p}sg rompi @utente
 
 🏛️ *Altro*
-${p}sg scambia <da> <a> <quantità> → mercato
-${p}sg alleanza @utente · ${p}sg accetta · ${p}sg rompi @utente
+${p}sg scambia <da> <a> <quantità>
 ${p}sg velocita <n> · ${p}sg reset → (admin)`
 }
 
@@ -376,17 +735,42 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
 
   await settle(conn, chat)
 
-  const tokens = String(text || '').trim().split(/\s+/).filter(Boolean)
+  const raw = String(text || '').trim()
+  const tokens = raw.split(/\s+/).filter(Boolean)
   const sub = (tokens.shift() || '').toLowerCase()
   const arg = tokens.join(' ')
+  const parts = raw.replace(/^\S+\s*/, '').split('|').map((s) => s.trim())
   const player = game.players[jid]
   const hasEmpire = Boolean(player && owned(game, jid).length)
+  const target = m.mentionedJid?.[0] || m.quoted?.sender
 
   if (player) accrue(game, jid)
 
+  const capitalOf = () => (owned(game, jid).includes(player.capital) ? player.capital : owned(game, jid)[0])
+  const resolveTerritory = (q) => {
+    if (!q) return { key: capitalOf() }
+    const r = findCountry(q)
+    if (!r.country) return { error: r.matches?.length ? `❓ Intendevi: ${r.matches.slice(0, 8).join(', ')}?` : '❌ Territorio non trovato.' }
+    if (game.territories[r.country.key]?.owner !== jid) return { error: `❌ ${r.country.name} non è tuo.` }
+    return { key: r.country.key }
+  }
+
   if (!sub || ['help', 'aiuto', 'menu'].includes(sub)) return reply(helpText(p))
 
-  if (sub === 'paesi') {
+  if (sub === 'paesi' || sub === 'mappa') {
+    await conn.sendMessage(chat, { react: { text: '🗺️', key: m.key } }).catch(() => {})
+    const map = await buildMapHtml(conn, game)
+    try {
+      const buffer = await renderHtml(map.html, MAP_W, map.height)
+      const note = map.hasShapes ? '' : '\n(cartina dei confini non scaricata: mostro i punti sulle capitali)'
+      return conn.sendMessage(chat, { image: buffer, caption: `🗺️ ${map.taken}/${COUNTRIES.length} paesi occupati${note}` }, { quoted: m })
+    } catch (e) {
+      const lines = map.activePlayers.map((id) => `${tag(id)}: ${owned(game, id).map((k) => COUNTRY_MAP[k].name).join(', ')}`)
+      return reply(`🗺️ ${map.taken}/${COUNTRIES.length} paesi occupati\n\n${lines.join('\n') || 'Nessun giocatore.'}\n\n⚠️ _Immagine non disponibile: ${String(e.message).slice(0, 160)}_\nUsa ${p}sg lista per l'elenco.`, map.activePlayers)
+    }
+  }
+
+  if (sub === 'lista') {
     const perPage = 25
     const pages = Math.ceil(COUNTRIES.length / perPage)
     const page = Math.min(pages, Math.max(1, parseInt(tokens[0], 10) || 1))
@@ -394,16 +778,24 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
       const t = game.territories[norm(name)]
       return `${(page - 1) * perPage + i + 1}. ${t?.owner ? '🔴' : '🟢'} ${name}`
     })
-    return reply(`🌍 *Paesi* (${page}/${pages})\n\n${list.join('\n')}\n\nUsa ${p}sg paesi ${page < pages ? page + 1 : 1} per la pagina successiva.`)
+    return reply(`🌍 *Paesi* (${page}/${pages})\n\n${list.join('\n')}\n\nPagina successiva: ${p}sg lista ${page < pages ? page + 1 : 1}`)
   }
 
   if (sub === 'unita' || sub === 'unità') {
-    const lines = Object.values(UNITS).map((u) => `*${u.name}*\n⚔️ ${u.att} · 🛡️ ${u.dif} · 🚶 ${u.vel} km/h\n${fmtRes(u.cost)}`)
-    return reply(`📖 *Unità*\n\n${lines.join('\n\n')}\n\n_Valori del minigioco, non quelli ufficiali._`)
+    const lines = Object.values(UNITS).map((u) => {
+      const req = u.req ? `${BUILDINGS[u.req[0]].name} liv. ${u.req[1]}` : 'nessuno'
+      return `*${u.name}* (${u.branch})\n⚔️ ${u.att} · 🛡️ ${u.dif} · 🚶 ${u.vel} km/h · ⏱️ ${u.train}h ogni ${BATCH}\nRichiede: ${req}\n${fmtRes(u.cost)}`
+    })
+    return reply(`📖 *Unità*\n\n${lines.join('\n\n')}\n\n_Valori del minigioco, non quelli ufficiali. I costi sono per unità._`)
+  }
+
+  if (sub === 'edifici') {
+    const lines = Object.values(BUILDINGS).map((b) => `*${b.name}* — ${b.info}\nCosto liv. 1: ${fmtRes(b.cost)} (×livello) · ⏱️ ${b.hours}h (×livello)`)
+    return reply(`🏗️ *Edifici* (max livello ${MAX_LEVEL})\n\n${lines.join('\n\n')}\n\nUsa ${p}sg costruisci <edificio> [| territorio]`)
   }
 
   if (sub === 'scegli') {
-    if (hasEmpire) return reply('❌ Hai già una nazione. Usa .sg stato per vederla.')
+    if (hasEmpire) return reply(`❌ Hai già una nazione. Usa ${p}sg stato per vederla.`)
     const { country, matches } = findCountry(arg)
     if (!country) return reply(matches?.length ? `❓ Intendevi: ${matches.slice(0, 8).join(', ')}?` : `❌ Paese non trovato. Usa ${p}sg paesi.`)
     const t = getTerritory(game, country.key)
@@ -411,9 +803,12 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
 
     t.owner = jid
     t.troops = { ...START_TROOPS }
-    game.players[jid] = { capital: country.key, res: { ...START_RES }, last: Date.now() }
+    t.buildings = { ...START_BUILDINGS }
+    t.queue = []
+    t.build = null
+    game.players[jid] = { capital: country.key, res: { ...START_RES }, last: Date.now(), ci: Object.keys(game.players).length }
     saveDB()
-    return reply(`🎖️ ${tag(jid)} guida ora *${country.name}*!\nTruppe iniziali: ${fmtUnits(START_TROOPS)}\nRisorse: ${fmtRes(START_RES)}\n\nUsa ${p}sg stato per il riepilogo.`, [jid])
+    return reply(`🎖️ ${tag(jid)} guida ora *${country.name}*!\nTruppe iniziali: ${fmtUnits(START_TROOPS)}\nEdifici: Caserma liv. 1\nRisorse: ${fmtRes(START_RES)}\n\nUsa ${p}sg stato per il riepilogo.`, [jid])
   }
 
   if (sub === 'info') {
@@ -421,10 +816,11 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
     if (!country) return reply(matches?.length ? `❓ Intendevi: ${matches.slice(0, 8).join(', ')}?` : '❌ Paese non trovato.')
     const t = getTerritory(game, country.key)
     const prod = Object.fromEntries(RES.map((r) => [r, Math.round(BASE_PROD[r] * country.richness * 10) / 10]))
-    let line = `🌍 *${country.name}*\nProprietario: ${t.owner ? tag(t.owner) : 'nessuno (guarnigione neutrale)'}\nProduzione per ora di gioco: ${fmtRes(prod)}`
+    let line = `🌍 *${country.name}*${country.landlocked ? ' (senza sbocco sul mare)' : ''}\nProprietario: ${t.owner ? tag(t.owner) : 'nessuno (guarnigione neutrale)'}\nProduzione per ora di gioco: ${fmtRes(prod)}`
     if (!t.owner) line += `\nGuarnigione: ${fmtUnits(t.troops)}`
+    if (t.owner === jid) line += `\nEdifici: ${Object.entries(t.buildings).map(([b, l]) => `${BUILDINGS[b].name} ${l}`).join(', ') || 'nessuno'}`
     if (hasEmpire) {
-      const from = COUNTRY_MAP[player.capital]
+      const from = COUNTRY_MAP[capitalOf()]
       const km = Math.round(distanceKm(from, country))
       line += `\n\nDalla tua capitale: ${km} km\nFanteria: ${formatMs(travelMs(game, from.key, country.key, { fanteria: 1 }))} · Cavalleria: ${formatMs(travelMs(game, from.key, country.key, { cavalleria: 1 }))} · Caccia: ${formatMs(travelMs(game, from.key, country.key, { caccia: 1 }))}`
     }
@@ -444,35 +840,6 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
     const medals = ['🥇', '🥈', '🥉']
     const lines = rows.slice(0, 10).map((r, i) => `${medals[i] || `${i + 1}.`} ${tag(r.id)} — ${r.territories} territori, ${r.troops} truppe`)
     return reply(`🏆 *Classifica*\n\n${lines.join('\n')}`, rows.map((r) => r.id))
-  }
-
-  if (sub === 'alleanza' || sub === 'accetta' || sub === 'rompi') {
-    if (!hasEmpire) return reply(`❌ Prima scegli una nazione con ${p}sg scegli <paese>`)
-    const target = m.mentionedJid?.[0] || m.quoted?.sender
-
-    if (sub === 'accetta') {
-      const idx = game.proposals.findIndex((x) => x.to === jid)
-      if (idx < 0) return reply('ℹ️ Nessuna proposta di alleanza per te.')
-      const [prop] = game.proposals.splice(idx, 1)
-      game.alliances.push([prop.from, prop.to])
-      saveDB()
-      return reply(`🤝 Alleanza stretta tra ${tag(prop.from)} e ${tag(prop.to)}!`, [prop.from, prop.to])
-    }
-
-    if (!target || target === jid || !game.players[target]) return reply(`❌ Menziona un giocatore con una nazione: ${p}sg ${sub} @utente`)
-
-    if (sub === 'rompi') {
-      const before = game.alliances.length
-      game.alliances = game.alliances.filter((x) => !(x.includes(jid) && x.includes(target)))
-      saveDB()
-      return reply(before === game.alliances.length ? 'ℹ️ Non siete alleati.' : `💔 Alleanza rotta con ${tag(target)}.`, [target])
-    }
-
-    if (allied(game, jid, target)) return reply('ℹ️ Siete già alleati.')
-    game.proposals = game.proposals.filter((x) => !(x.from === jid && x.to === target))
-    game.proposals.push({ from: jid, to: target })
-    saveDB()
-    return reply(`📨 ${tag(jid)} propone un'alleanza a ${tag(target)}.\n${tag(target)} scrivi ${p}sg accetta per accettare.`, [jid, target])
   }
 
   if (sub === 'velocita' || sub === 'velocità') {
@@ -497,18 +864,74 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
 
   if (!hasEmpire) return reply(`❌ Non hai una nazione. Scegline una con ${p}sg scegli <paese>`)
 
+  if (['alleanza', 'accetta', 'rompi', 'guerra', 'pace'].includes(sub)) {
+    if (sub === 'accetta') {
+      const idx = game.proposals.findIndex((x) => x.to === jid)
+      if (idx < 0) return reply('ℹ️ Nessuna proposta per te.')
+      const [prop] = game.proposals.splice(idx, 1)
+      if (prop.type === 'pace') {
+        game.wars = game.wars.filter((x) => !(x.includes(prop.from) && x.includes(prop.to)))
+        saveDB()
+        return reply(`🕊️ Pace firmata tra ${tag(prop.from)} e ${tag(prop.to)}.`, [prop.from, prop.to])
+      }
+      game.wars = game.wars.filter((x) => !(x.includes(prop.from) && x.includes(prop.to)))
+      game.alliances.push([prop.from, prop.to])
+      saveDB()
+      return reply(`🤝 Alleanza stretta tra ${tag(prop.from)} e ${tag(prop.to)}!`, [prop.from, prop.to])
+    }
+
+    if (!target || target === jid || !game.players[target] || !owned(game, target).length) {
+      return reply(`❌ Menziona un giocatore con una nazione: ${p}sg ${sub} @utente`)
+    }
+
+    if (sub === 'guerra') {
+      if (allied(game, jid, target)) return reply(`❌ Siete alleati: prima usa ${p}sg rompi @utente.`)
+      if (atWar(game, jid, target)) return reply('ℹ️ Siete già in guerra.')
+      game.wars.push([jid, target])
+      saveDB()
+      return reply(`⚔️ *GUERRA!* ${tag(jid)} dichiara guerra a ${tag(target)}!`, [jid, target])
+    }
+
+    if (sub === 'pace') {
+      if (!atWar(game, jid, target)) return reply('ℹ️ Non siete in guerra.')
+      game.proposals = game.proposals.filter((x) => !(x.from === jid && x.to === target && x.type === 'pace'))
+      game.proposals.push({ from: jid, to: target, type: 'pace' })
+      saveDB()
+      return reply(`🕊️ ${tag(jid)} propone la pace a ${tag(target)}.\n${tag(target)} scrivi ${p}sg accetta.`, [jid, target])
+    }
+
+    if (sub === 'rompi') {
+      const before = game.alliances.length
+      game.alliances = game.alliances.filter((x) => !(x.includes(jid) && x.includes(target)))
+      saveDB()
+      return reply(before === game.alliances.length ? 'ℹ️ Non siete alleati.' : `💔 Alleanza rotta con ${tag(target)}.`, [target])
+    }
+
+    if (allied(game, jid, target)) return reply('ℹ️ Siete già alleati.')
+    if (atWar(game, jid, target)) return reply('❌ Siete in guerra: prima fate la pace.')
+    game.proposals = game.proposals.filter((x) => !(x.from === jid && x.to === target && x.type === 'alleanza'))
+    game.proposals.push({ from: jid, to: target, type: 'alleanza' })
+    saveDB()
+    return reply(`📨 ${tag(jid)} propone un'alleanza a ${tag(target)}.\n${tag(target)} scrivi ${p}sg accetta.`, [jid, target])
+  }
+
   if (sub === 'stato') {
     const keys = owned(game, jid)
     const troops = keys.reduce((s, k) => s + totalUnits(game.territories[k].troops), 0)
+    const training = keys.reduce((s, k) => s + getTerritory(game, k).queue.reduce((a, q) => a + q.n, 0), 0)
     const mine = game.armies.filter((a) => a.owner === jid)
+    const wars = game.wars.filter((x) => x.includes(jid)).length
+    const allies = game.alliances.filter((x) => x.includes(jid)).length
     const res = resView(player)
     return sendCard(conn, m, {
-      title: COUNTRY_MAP[player.capital].name,
+      title: COUNTRY_MAP[capitalOf()].name,
       sub: `Capitale · ${keys.length} ${keys.length === 1 ? 'territorio' : 'territori'}`,
       rows: [
         ...RES.map((r) => [`${RES_EMOJI[r]} ${r}`, res[r]]),
         ['Truppe nei territori', troops],
+        ['In addestramento', training],
         ['Eserciti in marcia', mine.length],
+        ['Guerre · Alleanze', `${wars} · ${allies}`],
         ['Velocità di gioco', `${game.speed} h/min`]
       ]
     }, [jid])
@@ -526,20 +949,77 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
     return reply(`🚩 *Eserciti in marcia*\n\n${lines.join('\n\n')}`)
   }
 
+  if (sub === 'costruzioni') {
+    const lines = owned(game, jid).map((k) => {
+      const t = getTerritory(game, k)
+      const built = Object.entries(t.buildings).map(([b, l]) => `${BUILDINGS[b].name} ${l}`).join(', ') || 'nessun edificio'
+      const prog = t.build ? `\n🏗️ ${BUILDINGS[t.build.type].name} liv. ${t.build.level}: pronta tra ${formatMs(t.build.finishAt - Date.now())}` : ''
+      return `*${COUNTRY_MAP[k].name}*\n${built}${prog}`
+    })
+    return reply(`🏗️ *Costruzioni*\n\n${lines.join('\n\n')}`)
+  }
+
+  if (sub === 'coda') {
+    const lines = []
+    for (const k of owned(game, jid)) {
+      const t = getTerritory(game, k)
+      for (const q of t.queue) lines.push(`*${COUNTRY_MAP[k].name}*: ${q.n} ${UNITS[q.unit].name} · pronti tra ${formatMs(q.finishAt - Date.now())}`)
+    }
+    return reply(lines.length ? `⏱️ *Addestramento*\n\n${lines.join('\n')}` : 'ℹ️ Nessuna unità in addestramento.')
+  }
+
+  if (sub === 'costruisci') {
+    const bKey = findBuilding(parts[0])
+    if (!bKey) return reply(`❌ Usa: ${p}sg costruisci <edificio> [| territorio]\nEdifici: ${Object.keys(BUILDINGS).join(', ')}`)
+    const where = resolveTerritory(parts[1])
+    if (where.error) return reply(where.error)
+    const t = getTerritory(game, where.key)
+    const b = BUILDINGS[bKey]
+    if (bKey === 'cantiere' && COUNTRY_MAP[where.key].landlocked) return reply(`❌ ${COUNTRY_MAP[where.key].name} non ha accesso al mare.`)
+    if (t.build) return reply(`❌ In ${COUNTRY_MAP[where.key].name} c'è già una costruzione in corso (${formatMs(t.build.finishAt - Date.now())}).`)
+    const next = level(t, bKey) + 1
+    if (next > MAX_LEVEL) return reply(`❌ ${b.name} è già al livello massimo (${MAX_LEVEL}).`)
+
+    const cost = Object.fromEntries(Object.entries(b.cost).map(([r, v]) => [r, v * next]))
+    const missing = Object.entries(cost).filter(([r, v]) => (player.res[r] || 0) < v).map(([r, v]) => `${r} (${Math.floor(player.res[r] || 0)}/${v})`)
+    if (missing.length) return reply(`❌ Risorse insufficienti: ${missing.join(', ')}`)
+
+    for (const [r, v] of Object.entries(cost)) player.res[r] -= v
+    const ms = gameMs(game, b.hours * next)
+    t.build = { type: bKey, level: next, finishAt: Date.now() + ms }
+    saveDB()
+    rearm(conn, chat)
+    return reply(`🏗️ Costruzione di *${b.name}* livello ${next} avviata in *${COUNTRY_MAP[where.key].name}*.\nCosto: ${fmtRes(cost)}\nPronta tra *${formatMs(ms)}*`)
+  }
+
   if (sub === 'recluta') {
-    const n = parseInt(tokens.pop(), 10)
-    const unitKey = findUnit(tokens.join(' '))
-    if (!unitKey || !Number.isFinite(n) || n < 1 || n > 1000) return reply(`❌ Usa: ${p}sg recluta <unità> <quantità>\nEsempio: ${p}sg recluta fanteria 20`)
+    const words = parts[0].split(/\s+/).filter(Boolean)
+    const n = parseInt(words.pop(), 10)
+    const unitKey = findUnit(words.join(' '))
+    if (!unitKey || !Number.isFinite(n) || n < 1 || n > 1000) return reply(`❌ Usa: ${p}sg recluta <unità> <quantità> [| territorio]\nEsempio: ${p}sg recluta fanteria 20`)
+    const where = resolveTerritory(parts[1])
+    if (where.error) return reply(where.error)
+    const t = getTerritory(game, where.key)
     const unit = UNITS[unitKey]
+
+    if (unit.req && level(t, unit.req[0]) < unit.req[1]) {
+      return reply(`❌ Per ${unit.name} serve *${BUILDINGS[unit.req[0]].name} livello ${unit.req[1]}* in ${COUNTRY_MAP[where.key].name}.\nCostruiscila con ${p}sg costruisci ${unit.req[0]}`)
+    }
+
     const cost = Object.fromEntries(Object.entries(unit.cost).map(([r, v]) => [r, v * n]))
     const missing = Object.entries(cost).filter(([r, v]) => (player.res[r] || 0) < v).map(([r, v]) => `${r} (${Math.floor(player.res[r] || 0)}/${v})`)
     if (missing.length) return reply(`❌ Risorse insufficienti: ${missing.join(', ')}`)
 
     for (const [r, v] of Object.entries(cost)) player.res[r] -= v
-    const capital = getTerritory(game, owned(game, jid).includes(player.capital) ? player.capital : owned(game, jid)[0])
-    addUnits(capital.troops, { [unitKey]: n })
+    const bonusLevel = unit.req ? level(t, unit.req[0]) : level(t, 'caserma')
+    const factor = Math.max(0.4, 1 - 0.15 * bonusLevel)
+    const hours = Math.ceil(n / BATCH) * unit.train * factor
+    const ms = gameMs(game, hours)
+    const start = Math.max(Date.now(), ...t.queue.map((q) => q.finishAt))
+    t.queue.push({ unit: unitKey, n, finishAt: start + ms })
     saveDB()
-    return reply(`✅ Reclutati *${n} ${unit.name}*.\nCosto: ${fmtRes(cost)}`)
+    rearm(conn, chat)
+    return reply(`🪖 Addestramento avviato: *${n} ${unit.name}* in *${COUNTRY_MAP[where.key].name}*\nCosto: ${fmtRes(cost)}\nPronti tra *${formatMs(start + ms - Date.now())}*`)
   }
 
   if (sub === 'scambia') {
@@ -559,7 +1039,6 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
   }
 
   if (sub === 'muovi' || sub === 'attacca') {
-    const parts = String(text || '').replace(/^\s*\S+\s*/, '').split('|').map((s) => s.trim())
     const [unitsPart, destPart, originPart] = parts
     if (!unitsPart || !destPart) return reply(`❌ Usa: ${p}sg muovi fanteria 10, cavalleria 5 | Francia\nOppure: ${p}sg muovi fanteria 10 | Francia | Germania`)
 
@@ -575,23 +1054,25 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
     const dest = findCountry(destPart)
     if (!dest.country) return reply(dest.matches?.length ? `❓ Destinazione: intendevi ${dest.matches.slice(0, 8).join(', ')}?` : '❌ Paese di destinazione non trovato.')
 
-    let originKey = owned(game, jid).includes(player.capital) ? player.capital : owned(game, jid)[0]
-    if (originPart) {
-      const origin = findCountry(originPart)
-      if (!origin.country) return reply('❌ Territorio di partenza non trovato.')
-      originKey = origin.country.key
-    }
-
-    if (game.territories[originKey]?.owner !== jid) return reply(`❌ ${COUNTRY_MAP[originKey].name} non è tuo.`)
+    const where = resolveTerritory(originPart)
+    if (where.error) return reply(where.error)
+    const originKey = where.key
     if (originKey === dest.country.key) return reply('❌ Partenza e destinazione coincidono.')
 
-    const available = game.territories[originKey].troops
+    const hasShips = Object.keys(units).some((u) => UNITS[u].branch === 'mare')
+    if (hasShips && (COUNTRY_MAP[originKey].landlocked || dest.country.landlocked)) {
+      return reply('❌ Le navi possono partire e arrivare solo in paesi con accesso al mare.')
+    }
+
+    const available = getTerritory(game, originKey).troops
     const lacking = Object.entries(units).filter(([u, n]) => (available[u] || 0) < n).map(([u, n]) => `${UNITS[u].name} (${available[u] || 0}/${n})`)
     if (lacking.length) return reply(`❌ Truppe insufficienti in ${COUNTRY_MAP[originKey].name}: ${lacking.join(', ')}`)
 
     const destTerritory = getTerritory(game, dest.country.key)
-    if (destTerritory.owner && destTerritory.owner !== jid && allied(game, jid, destTerritory.owner)) {
-      return reply(`🤝 *${dest.country.name}* appartiene a un tuo alleato.`)
+    const defender = destTerritory.owner
+    if (defender && defender !== jid) {
+      if (allied(game, jid, defender)) return reply(`🤝 *${dest.country.name}* appartiene a un tuo alleato.`)
+      if (!atWar(game, jid, defender)) return reply(`❌ Non sei in guerra con ${tag(defender)}. Dichiara guerra con ${p}sg guerra @utente`, [defender])
     }
 
     const duration = travelMs(game, originKey, dest.country.key, units)

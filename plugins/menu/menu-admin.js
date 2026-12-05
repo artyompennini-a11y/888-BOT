@@ -20,7 +20,7 @@ Privilegi Amministratore
 • ${prefix}setwelcome 
 • ${prefix}setbye 
 • ${prefix}reimposta 
-• ${prefix}nome 
+• ${prefix}nomegp
 • ${prefix}bio 
 
 🛡️ *Controllo & Moderazione*

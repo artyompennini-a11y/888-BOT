@@ -222,4 +222,4 @@ handler.tags = ['group', 'utility']
 handler.command = /^(evento|eventi)$/i
 handler.group = true
 
-export default handle
+export default handler

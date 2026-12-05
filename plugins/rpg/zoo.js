@@ -1,3 +1,4 @@
+
 //PLUGIN BY PUNISHER 
 
 import { screenshot, browserlessAvailable } from '../../lib/browserless.js'
@@ -5,7 +6,7 @@ import { screenshot, browserlessAvailable } from '../../lib/browserless.js'
 const VALUTA = '888COIN'
 const RIMBORSO = 0.5
 const MAX_ANIMALI = 15
-const OFFER_EVERY = 3 * 60 * 60 * 1000
+const OFFER_EVERY = 60 * 60 * 1000
 const PAY_EVERY = 60 * 60 * 1000
 
 const RARITA = {

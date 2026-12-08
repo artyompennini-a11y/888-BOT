@@ -4,122 +4,123 @@ const paroleFacili = ['casa', 'cane', 'gatto', 'sole', 'luna', 'mare', 'monte', 
 const paroleMedie = ['pizza', 'computer', 'telefono', 'bicicletta', 'automobile', 'spiaggia', 'montagna', 'cioccolato', 'pomodoro', 'finestra']
 const paroleDifficili = ['catamarano', 'semaforo', 'piattaforma', 'elicottero', 'paracadute', 'frigorifero', 'candeliere', 'scaffalatura', 'trampolino', 'architettura']
 
-let handler = async (m, { conn, usedPrefix, command }) => {
-  if (!global.db.data.chats[m.chat].indovina) {
-    global.db.data.chats[m.chat].indovina = { attiva: false, parola: null, lettereIndovinate: [], tentativi: 0, parolaOriginale: null }
+const MAX_ERRORI = 6
+
+// Riconosce ".indovina lettera a" / "!indovina parola casa" con qualsiasi prefisso
+const GUESS_REGEX = /^[^\w\s]?\s*indovina\s+(lettera|parola)\s+(\S+)/i
+
+const mostra = (g) =>
+  g.parola.split('').map(l => g.lettere.includes(l) ? l : '_').join(' ')
+
+function nuovoGioco(parola, difficolta) {
+  return { attiva: true, parola, difficolta, lettere: [], errori: 0, mosse: 0 }
+}
+
+let handler = async (m, { conn, usedPrefix, command, text }) => {
+  const chat = global.db.data.chats[m.chat]
+
+  // Se è un tentativo (lettera/parola) lo gestisce before: qui non facciamo niente
+  if (/^(lettera|parola)\b/i.test(text || '')) {
+    if (!chat.indovina?.attiva) {
+      return m.reply(`⚠️ Nessuna partita in corso. Avviane una con *${usedPrefix}indovina*`)
+    }
+    return
   }
 
-  const gioco = global.db.data.chats[m.chat].indovina
-
-  if (gioco.attiva) {
-    return m.reply(`⚠️ *Una partita di "Indovina la Parola" è già in corso!*\n\nUsa ${usedPrefix}indovina lettera *[lettera]* o ${usedPrefix}indovina parola *[parola]* per giocare.`)
+  if (chat.indovina?.attiva) {
+    return m.reply(
+      `⚠️ *Una partita di "Indovina la Parola" è già in corso!*\n\n` +
+      `📝 *${mostra(chat.indovina)}*\n\n` +
+      `Usa ${usedPrefix}indovina lettera *[lettera]* o ${usedPrefix}indovina parola *[parola]*`
+    )
   }
 
-  let pool = paroleFacili
-  if (command === 'indovinamedio') pool = paroleMedie
-  if (command === 'indovinadifficile') pool = paroleDifficili
+  let pool = paroleFacili, diff = '🟢 Facile'
+  if (/medio/i.test(command)) { pool = paroleMedie; diff = '🟡 Media' }
+  if (/difficile/i.test(command)) { pool = paroleDifficili; diff = '🔴 Difficile' }
 
   const parola = pool[Math.floor(Math.random() * pool.length)]
-
-  gioco.attiva = true
-  gioco.parolaOriginale = parola
-  gioco.parola = parola
-  gioco.lettereIndovinate = []
-  gioco.tentativi = 0
-
-  const display = parola.split('').map(l => '_').join(' ')
+  chat.indovina = nuovoGioco(parola, diff)
 
   await m.reply(
     `🕵️ *INDOVINA LA PAROLA!*\n\n` +
-    `📝 *Parola:* ${display}\n` +
-    `ℹ️ *Difficoltà:* ${command === 'indovinadifficile' ? '🔴 Difficile' : command === 'indovinamedio' ? '🟡 Media' : '🟢 Facile'}\n\n` +
+    `📝 *Parola:* ${mostra(chat.indovina)}\n` +
+    `ℹ️ *Difficoltà:* ${diff}\n\n` +
     `Regole:\n` +
-    `• ${usedPrefix}indovina lettera *[lettera]* per indovinare una lettera\n` +
-    `• ${usedPrefix}indovina parola *[parola]* per indovinare l'intera parola\n` +
-    `• Hai *6 tentativi* sbagliati massimo\n\n` +
+    `• ${usedPrefix}indovina lettera *[lettera]*\n` +
+    `• ${usedPrefix}indovina parola *[parola]*\n` +
+    `• Hai *${MAX_ERRORI} errori* al massimo\n\n` +
     `🎮 Buona fortuna!`
   )
 }
 
-handler.before = async (m, { conn }) => {
-  if (!m.isGroup) return false
-  if (!m.text) return false
+handler.before = async function (m, { conn }) {
+  if (!m.isGroup || !m.text) return false
 
   const gioco = global.db.data.chats[m.chat]?.indovina
-  if (!gioco || !gioco.attiva) return false
+  if (!gioco?.attiva) return false
 
-  const text = m.text.trim().toLowerCase()
-  const prefix = global.prefix || '.'
+  const match = m.text.trim().match(GUESS_REGEX)
+  if (!match) return false
 
-  if (text.startsWith(`${prefix}indovina lettera `)) {
-    const lettera = text.replace(`${prefix}indovina lettera `, '').trim().charAt(0)
-    if (!lettera || !/[a-z]/.test(lettera)) return false
+  const tipo = match[1].toLowerCase()
+  const valore = match[2].toLowerCase()
 
-    if (gioco.lettereIndovinate.includes(lettera)) {
-      await m.reply(`⚠️ *La lettera "${lettera}" è già stata indovinata!*`)
-      return true
-    }
-
-    gioco.lettereIndovinate.push(lettera)
-
-    if (gioco.parolaOriginale.includes(lettera)) {
-      const display = gioco.parolaOriginale.split('').map(l => gioco.lettereIndovinate.includes(l) ? l : '_').join(' ')
-
-      if (!display.includes('_')) {
-        gioco.attiva = false
-        const name = await conn.getName(m.sender)
-        await m.reply(`🎉 *PAROLA INDOVINATA!*\n\n` +
-          `🏆 *Vincitore:* ${name}\n` +
-          `📝 *Parola:* ${gioco.parolaOriginale}\n` +
-          `✏️ *Tentativi totali:* ${gioco.tentativi + 1}`)
-      } else {
-        await m.reply(`✅ *La lettera "${lettera}" è nella parola!*\n\n📝 *${display}*\n\nContinuate così!`)
-      }
-      return true
-    } else {
-      gioco.tentativi++
-      const display = gioco.parolaOriginale.split('').map(l => gioco.lettereIndovinate.includes(l) ? l : '_').join(' ')
-
-      if (gioco.tentativi >= 6) {
-        gioco.attiva = false
-        await m.reply(`💀 *TENTATIVI ESAURITI!*\n\n` +
-          `❌ *Risposta corretta:* ${gioco.parolaOriginale}\n\n` +
-          `Riprova con ${prefix}indovina!`)
-        return true
-      }
-
-      await m.reply(`❌ *La lettera "${lettera}" non c'è!*\n\n` +
-        `📝 *${display}*\n` +
-        `💀 *Tentativi sbagliati:* ${gioco.tentativi}/6`)
-      return true
-    }
+  const vittoria = async () => {
+    gioco.attiva = false
+    const name = await conn.getName(m.sender)
+    await m.reply(
+      `🎉 *PAROLA INDOVINATA!*\n\n` +
+      `🏆 *Vincitore:* ${name}\n` +
+      `📝 *Parola:* ${gioco.parola}\n` +
+      `✏️ *Mosse totali:* ${gioco.mosse}`
+    )
   }
 
-  if (text.startsWith(`${prefix}indovina parola `)) {
-    const parolaGuess = text.replace(`${prefix}indovina parola `, '').trim().toLowerCase()
+  const sconfitta = async () => {
+    gioco.attiva = false
+    await m.reply(
+      `💀 *TENTATIVI ESAURITI!*\n\n` +
+      `❌ *Risposta corretta:* ${gioco.parola}\n\n` +
+      `Riprova con .indovina!`
+    )
+  }
 
-    if (parolaGuess === gioco.parolaOriginale) {
-      gioco.attiva = false
-      const name = await conn.getName(m.sender)
-      await m.reply(`🎉 *PAROLA INDOVINATA!*\n\n` +
-        `🏆 *Vincitore:* ${name}\n` +
-        `📝 *Parola:* ${gioco.parolaOriginale}\n` +
-        `✏️ *Tentativi totali:* ${gioco.tentativi + 1}`)
-    } else {
-      gioco.tentativi++
-      if (gioco.tentativi >= 6) {
-        gioco.attiva = false
-        await m.reply(`💀 *TENTATIVI ESAURITI!*\n\n` +
-          `❌ *Risposta corretta:* ${gioco.parolaOriginale}\n\n` +
-          `Riprova con ${prefix}indovina!`)
-        return true
-      }
-      await m.reply(`❌ *La parola "${parolaGuess}" non è corretta!*\n\n💀 *Tentativi sbagliati:* ${gioco.tentativi}/6`)
+  if (tipo === 'lettera') {
+    const lettera = valore.charAt(0)
+    if (!/[a-z]/.test(lettera)) {
+      await m.reply('⚠️ Inserisci una lettera valida (a-z).')
+      return true
     }
+
+    if (gioco.lettere.includes(lettera)) {
+      await m.reply(`⚠️ *La lettera "${lettera}" è già stata provata!*`)
+      return true
+    }
+
+    gioco.lettere.push(lettera)
+    gioco.mosse++
+
+    if (gioco.parola.includes(lettera)) {
+      if (!mostra(gioco).includes('_')) return await vittoria(), true
+      await m.reply(`✅ *La lettera "${lettera}" è nella parola!*\n\n📝 *${mostra(gioco)}*\n💀 *Errori:* ${gioco.errori}/${MAX_ERRORI}`)
+      return true
+    }
+
+    gioco.errori++
+    if (gioco.errori >= MAX_ERRORI) return await sconfitta(), true
+    await m.reply(`❌ *La lettera "${lettera}" non c'è!*\n\n📝 *${mostra(gioco)}*\n💀 *Errori:* ${gioco.errori}/${MAX_ERRORI}`)
     return true
   }
 
-  return false
+  // tipo === 'parola'
+  gioco.mosse++
+  if (valore === gioco.parola) return await vittoria(), true
+
+  gioco.errori++
+  if (gioco.errori >= MAX_ERRORI) return await sconfitta(), true
+  await m.reply(`❌ *La parola "${valore}" non è corretta!*\n\n💀 *Errori:* ${gioco.errori}/${MAX_ERRORI}`)
+  return true
 }
 
 handler.help = ['indovina', 'indovinamedio', 'indovinadifficile']

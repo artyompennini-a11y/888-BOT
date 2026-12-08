@@ -6,7 +6,7 @@ const paroleDifficili = ['catamarano', 'semaforo', 'piattaforma', 'elicottero', 
 
 const MAX_ERRORI = 6
 
-// Riconosce ".indovina lettera a" / "!indovina parola casa" con qualsiasi prefisso
+
 const GUESS_REGEX = /^[^\w\s]?\s*indovina\s+(lettera|parola)\s+(\S+)/i
 
 const mostra = (g) =>
@@ -19,7 +19,7 @@ function nuovoGioco(parola, difficolta) {
 let handler = async (m, { conn, usedPrefix, command, text }) => {
   const chat = global.db.data.chats[m.chat]
 
-  // Se è un tentativo (lettera/parola) lo gestisce before: qui non facciamo niente
+  
   if (/^(lettera|parola)\b/i.test(text || '')) {
     if (!chat.indovina?.attiva) {
       return m.reply(`⚠️ Nessuna partita in corso. Avviane una con *${usedPrefix}indovina*`)
@@ -113,7 +113,7 @@ handler.before = async function (m, { conn }) {
     return true
   }
 
-  // tipo === 'parola'
+  
   gioco.mosse++
   if (valore === gioco.parola) return await vittoria(), true
 

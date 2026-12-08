@@ -6,28 +6,30 @@ const paroleDifficili = ['catamarano', 'semaforo', 'piattaforma', 'elicottero', 
 
 const MAX_ERRORI = 6
 
-
 const GUESS_REGEX = /^[^\w\s]?\s*indovina\s+(lettera|parola)\s+(\S+)/i
+
+const statoValido = (g) =>
+  !!g && g.attiva === true && typeof g.parola === 'string' && Array.isArray(g.lettere)
 
 const mostra = (g) =>
   g.parola.split('').map(l => g.lettere.includes(l) ? l : '_').join(' ')
 
-function nuovoGioco(parola, difficolta) {
-  return { attiva: true, parola, difficolta, lettere: [], errori: 0, mosse: 0 }
-}
+const nuovoGioco = (parola, difficolta) =>
+  ({ attiva: true, parola, difficolta, lettere: [], errori: 0, mosse: 0 })
 
 let handler = async (m, { conn, usedPrefix, command, text }) => {
   const chat = global.db.data.chats[m.chat]
 
-  
+  if (!statoValido(chat.indovina)) chat.indovina = { attiva: false }
+
   if (/^(lettera|parola)\b/i.test(text || '')) {
-    if (!chat.indovina?.attiva) {
+    if (!chat.indovina.attiva) {
       return m.reply(`⚠️ Nessuna partita in corso. Avviane una con *${usedPrefix}indovina*`)
     }
     return
   }
 
-  if (chat.indovina?.attiva) {
+  if (chat.indovina.attiva) {
     return m.reply(
       `⚠️ *Una partita di "Indovina la Parola" è già in corso!*\n\n` +
       `📝 *${mostra(chat.indovina)}*\n\n` +
@@ -35,7 +37,8 @@ let handler = async (m, { conn, usedPrefix, command, text }) => {
     )
   }
 
-  let pool = paroleFacili, diff = '🟢 Facile'
+  let pool = paroleFacili
+  let diff = '🟢 Facile'
   if (/medio/i.test(command)) { pool = paroleMedie; diff = '🟡 Media' }
   if (/difficile/i.test(command)) { pool = paroleDifficili; diff = '🔴 Difficile' }
 
@@ -58,7 +61,7 @@ handler.before = async function (m, { conn }) {
   if (!m.isGroup || !m.text) return false
 
   const gioco = global.db.data.chats[m.chat]?.indovina
-  if (!gioco?.attiva) return false
+  if (!statoValido(gioco)) return false
 
   const match = m.text.trim().match(GUESS_REGEX)
   if (!match) return false
@@ -88,6 +91,7 @@ handler.before = async function (m, { conn }) {
 
   if (tipo === 'lettera') {
     const lettera = valore.charAt(0)
+
     if (!/[a-z]/.test(lettera)) {
       await m.reply('⚠️ Inserisci una lettera valida (a-z).')
       return true
@@ -102,23 +106,35 @@ handler.before = async function (m, { conn }) {
     gioco.mosse++
 
     if (gioco.parola.includes(lettera)) {
-      if (!mostra(gioco).includes('_')) return await vittoria(), true
+      if (!mostra(gioco).includes('_')) {
+        await vittoria()
+        return true
+      }
       await m.reply(`✅ *La lettera "${lettera}" è nella parola!*\n\n📝 *${mostra(gioco)}*\n💀 *Errori:* ${gioco.errori}/${MAX_ERRORI}`)
       return true
     }
 
     gioco.errori++
-    if (gioco.errori >= MAX_ERRORI) return await sconfitta(), true
+    if (gioco.errori >= MAX_ERRORI) {
+      await sconfitta()
+      return true
+    }
     await m.reply(`❌ *La lettera "${lettera}" non c'è!*\n\n📝 *${mostra(gioco)}*\n💀 *Errori:* ${gioco.errori}/${MAX_ERRORI}`)
     return true
   }
 
-  
   gioco.mosse++
-  if (valore === gioco.parola) return await vittoria(), true
+
+  if (valore === gioco.parola) {
+    await vittoria()
+    return true
+  }
 
   gioco.errori++
-  if (gioco.errori >= MAX_ERRORI) return await sconfitta(), true
+  if (gioco.errori >= MAX_ERRORI) {
+    await sconfitta()
+    return true
+  }
   await m.reply(`❌ *La parola "${valore}" non è corretta!*\n\n💀 *Errori:* ${gioco.errori}/${MAX_ERRORI}`)
   return true
 }

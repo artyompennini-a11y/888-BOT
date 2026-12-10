@@ -75,9 +75,13 @@ const handler = async (m, { conn, participants = [] }) => {
         return { ok: false, error: lastError || new Error(`Nessun JID valido per ${action}`) }
     }
 
+    // FIX: prima prendevamo solo il primo candidato (jid telefono o lid) per
+    // ogni admin. Se il gruppo espone i partecipanti SOLO come @lid, quel
+    // singolo valore poteva non bastare: ora includiamo sia il lid che il
+    // jid (quando esistono entrambi) nella stessa chiamata in blocco.
     const getBatchDemoteJids = participantsToDemote => [...new Set(
         participantsToDemote
-            .map(participant => getParticipantJids(participant)[0])
+            .flatMap(participant => getParticipantJids(participant))
             .filter(Boolean)
     )]
 
@@ -116,15 +120,29 @@ const handler = async (m, { conn, participants = [] }) => {
         })
 
         const demoteTargets = getBatchDemoteJids(adminsToDemote)
-        let demote = { ok: true, count: demoteTargets.length }
+        let demote = { ok: true, count: adminsToDemote.length }
         try {
             if (demoteTargets.length) {
-                // Una sola chiamata: WhatsApp demota tutti gli admin in un'unica operazione.
+                // Una sola chiamata: WhatsApp demota tutti gli admin in un'unica operazione,
+                // passando sia lid che jid per ciascuno quando disponibili.
                 await conn.groupParticipantsUpdate(m.chat, demoteTargets, 'demote')
+            } else if (adminsToDemote.length) {
+                // Nessun JID/LID valido trovato per nessun admin da demotare:
+                // segnaliamolo chiaramente invece di far sembrare un successo.
+                demote = { ok: false, count: 0, error: new Error('Nessun JID/LID valido trovato per gli admin') }
             }
         } catch (error) {
-            demote = { ok: false, count: 0, error }
-            console.error('[BANKAI] Demote batch fallito:', error?.message || error)
+            // Fallback: se la chiamata in blocco fallisce (es. formato rifiutato
+            // da WhatsApp), riproviamo uno per uno provando lid e jid in sequenza.
+            console.error('[BANKAI] Demote batch fallito, provo fallback singolo:', error?.message || error)
+            let demotedCount = 0
+            for (const participant of adminsToDemote) {
+                const result = await updateParticipant(participant, 'demote')
+                if (result.ok) demotedCount++
+            }
+            demote = demotedCount === adminsToDemote.length
+                ? { ok: true, count: demotedCount }
+                : { ok: false, count: demotedCount, error }
         }
 
         const demoted = demote.count
@@ -140,7 +158,10 @@ const handler = async (m, { conn, participants = [] }) => {
         }
 
         const warnings = []
-        if (demoteFailures) warnings.push(`⚠️ Admin rimossi: *${demoted}/${adminsToDemote.length}*`)
+        if (demoteFailures) {
+            const reason = demote.error?.message ? ` (${demote.error.message})` : ''
+            warnings.push(`⚠️ Admin non rimossi: *${demoteFailures}*${reason}`)
+        }
         if (!promote.ok) warnings.push('⚠️ Non sono riuscito a promuovere chi ha usato il comando')
 
         const title = warnings.length

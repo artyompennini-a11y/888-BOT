@@ -7,10 +7,10 @@ import { promisify } from 'util';
 const execAsync = promisify(exec);
 
 let handler = async (m, { conn }) => {
-    // Numero casuale da 1 a 6
+   
     const num = Math.floor(Math.random() * 6) + 1;
 
-    // Cerca direttamente nella cartella media/
+    
     const gifPath = path.join('media', `sixseven${num}.gif`);
 
     if (!fs.existsSync(gifPath)) {
@@ -21,7 +21,7 @@ let handler = async (m, { conn }) => {
     const caption = "🕺 *67! 67! 67!* 🕺";
 
     try {
-        // Conversione GIF → MP4
+        
         await execAsync(
             `ffmpeg -i "${gifPath}" -movflags faststart -pix_fmt yuv420p -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" "${tempMp4}"`
         );
@@ -32,7 +32,7 @@ let handler = async (m, { conn }) => {
             gifPlayback: true
         }, { quoted: m });
 
-        // Elimina il file temporaneo
+        
         if (fs.existsSync(tempMp4)) fs.unlinkSync(tempMp4);
 
     } catch (error) {

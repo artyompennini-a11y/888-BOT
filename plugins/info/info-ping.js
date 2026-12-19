@@ -1,18 +1,7 @@
 // Plugin by elixir, punisher & 888 staff
 import speed from 'performance-now'
 import process from 'process'
-import { createRequire } from 'module'
-
-const require = createRequire(import.meta.url)
-
-const getBaileysVersion = () => {
-  for (const pkg of ['@whiskeysockets/baileys', 'baileys']) {
-    try {
-      return require(`${pkg}/package.json`).version
-    } catch {}
-  }
-  return 'N/D'
-}
+import { fetchLatestBaileysVersion } from '@whiskeysockets/baileys'
 
 const uptimeFmt = ms => {
   const d = Math.floor(ms / 86400000)
@@ -31,47 +20,34 @@ const formatBytes = bytes => {
   return `${bytes.toFixed(2)} ${units[i]}`
 }
 
-const pingOnce = async conn => {
-  const t = speed()
-  await conn.query({
-    tag: 'iq',
-    attrs: { to: '@s.whatsapp.net', type: 'get', xmlns: 'w:p' },
-    content: [{ tag: 'ping', attrs: {} }]
-  })
-  return speed() - t
-}
-
-const measurePing = async conn => {
-  const samples = []
-  for (let i = 0; i < 3; i++) {
-    try { samples.push(await pingOnce(conn)) } catch {}
-  }
-  if (!samples.length) return null
-  return {
-    avg: samples.reduce((a, b) => a + b, 0) / samples.length,
-    min: Math.min(...samples),
-    max: Math.max(...samples)
-  }
-}
+let baileysCache = { value: null, at: 0 }
+const BAILEYS_TTL_MS = 6 * 60 * 60 * 1000
 
 let handler = async (m, { conn, usedPrefix }) => {
   const nomeBot = global.nomebot || 'Bot'
   const versioneBot = global.versione || 'N/D'
 
-  const delay = Math.max(0, Date.now() - Number(m.messageTimestamp) * 1000)
-  const ping = await measurePing(conn)
+  const nowB = Date.now()
+  if (!baileysCache.value || nowB - baileysCache.at > BAILEYS_TTL_MS) {
+    try {
+      baileysCache.value = (await fetchLatestBaileysVersion()).version.join('.')
+      baileysCache.at = Date.now()
+    } catch {
+      if (!baileysCache.value) baileysCache = { value: 'N/D', at: Date.now() }
+    }
+  }
+  const baileys = baileysCache.value
 
-  const pingText = ping
-    ? `*${ping.avg.toFixed(0)}ms* (min ${ping.min.toFixed(0)} / max ${ping.max.toFixed(0)})`
-    : '*N/D*'
+  const start = speed()
+  try { await conn.readMessages([m.key]) } catch {}
+  const latency = (speed() - start).toFixed(2)
 
   const text = `
 ⚡ *PING ${nomeBot}*
-📡 Ping WhatsApp: ${pingText}
-📥 Ritardo messaggio: *${delay}ms*
+📡 Ping: *${latency}ms*
 ⏳ Uptime: *${uptimeFmt(process.uptime() * 1000)}*
 🏷️ Versione: *${versioneBot}*
-🔧 Baileys: *v${getBaileysVersion()}*
+🔧 Baileys: *v${baileys}*
 🤖 RAM Bot: *${formatBytes(process.memoryUsage().rss)}*
 `.trim()
 

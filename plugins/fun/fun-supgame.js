@@ -1087,7 +1087,7 @@ function buildStatusSlides(game, jid, player, capKey) {
   return [...slides.slice(0, 9), last]
 }
 
-const USE_NATIVE_CAROUSEL = true
+const USE_NATIVE_CAROUSEL = false
 
 const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))])
 

@@ -50,7 +50,7 @@ const BUILDINGS = {
 
 const LANDLOCKED = new Set([
   'Svizzera', 'Austria', 'Ungheria', 'Cechia', 'Slovacchia', 'Lussemburgo', 'Bielorussia', 'Moldavia', 'Serbia',
-  'Macedonia del Nord', 'Kazakistan', 'Uzbekistan', 'Afghanistan', 'Nepal', 'Mongolia', 'Mali', 'Bolivia', 'Etiopia'
+  'Macedonia del Nord'
 ])
 
 const COUNTRIES = [
@@ -63,24 +63,7 @@ const COUNTRIES = [
   ['Bielorussia', 53.9, 27.6, 112], ['Ucraina', 50.5, 30.5, 804], ['Moldavia', 47.0, 28.9, 498], ['Romania', 44.4, 26.1, 642],
   ['Bulgaria', 42.7, 23.3, 100], ['Serbia', 44.8, 20.5, 688], ['Croazia', 45.8, 16.0, 191], ['Slovenia', 46.1, 14.5, 705],
   ['Bosnia', 43.9, 18.4, 70], ['Montenegro', 42.4, 19.3, 499], ['Macedonia del Nord', 42.0, 21.4, 807], ['Albania', 41.3, 19.8, 8],
-  ['Grecia', 38.0, 23.7, 300], ['Turchia', 39.9, 32.9, 792], ['Russia', 55.8, 37.6, 643],
-  ['Arabia Saudita', 24.7, 46.7, 682], ['Iraq', 33.3, 44.4, 368], ['Iran', 35.7, 51.4, 364], ['Siria', 33.5, 36.3, 760],
-  ['Israele', 31.8, 35.2, 376], ['Egitto', 30.0, 31.2, 818], ['Yemen', 15.4, 44.2, 887], ['Oman', 23.6, 58.4, 512],
-  ['Emirati Arabi', 24.5, 54.4, 784],
-  ['Afghanistan', 34.5, 69.2, 4], ['Pakistan', 33.7, 73.1, 586], ['India', 28.6, 77.2, 356], ['Bangladesh', 23.8, 90.4, 50],
-  ['Sri Lanka', 6.9, 79.9, 144], ['Nepal', 27.7, 85.3, 524], ['Cina', 39.9, 116.4, 156], ['Giappone', 35.7, 139.7, 392],
-  ['Corea del Sud', 37.6, 127.0, 410], ['Corea del Nord', 39.0, 125.8, 408], ['Mongolia', 47.9, 106.9, 496],
-  ['Kazakistan', 51.2, 71.4, 398], ['Uzbekistan', 41.3, 69.2, 860], ['Thailandia', 13.8, 100.5, 764], ['Vietnam', 21.0, 105.8, 704],
-  ['Indonesia', -6.2, 106.8, 360], ['Filippine', 14.6, 121.0, 608], ['Malesia', 3.1, 101.7, 458], ['Birmania', 19.8, 96.1, 104],
-  ['Marocco', 34.0, -6.8, 504], ['Algeria', 36.8, 3.1, 12], ['Tunisia', 36.8, 10.2, 788], ['Libia', 32.9, 13.2, 434],
-  ['Sudan', 15.6, 32.5, 729], ['Etiopia', 9.0, 38.7, 231], ['Kenya', -1.3, 36.8, 404], ['Tanzania', -6.8, 39.3, 834],
-  ['Nigeria', 9.1, 7.5, 566], ['Ghana', 5.6, -0.2, 288], ["Costa d'Avorio", 6.8, -5.3, 384], ['Senegal', 14.7, -17.5, 686],
-  ['Mali', 12.6, -8.0, 466], ['Congo', -4.3, 15.3, 180], ['Angola', -8.8, 13.2, 24], ['Sudafrica', -25.7, 28.2, 710],
-  ['Mozambico', -25.97, 32.6, 508], ['Madagascar', -18.9, 47.5, 450], ['Camerun', 3.9, 11.5, 120], ['Somalia', 2.0, 45.3, 706],
-  ['Stati Uniti', 38.9, -77.0, 840], ['Canada', 45.4, -75.7, 124], ['Messico', 19.4, -99.1, 484], ['Cuba', 23.1, -82.4, 192],
-  ['Brasile', -15.8, -47.9, 76], ['Argentina', -34.6, -58.4, 32], ['Cile', -33.4, -70.7, 152], ['Perù', -12.0, -77.0, 604],
-  ['Colombia', 4.7, -74.1, 170], ['Venezuela', 10.5, -66.9, 862], ['Bolivia', -16.5, -68.1, 68],
-  ['Australia', -35.3, 149.1, 36], ['Nuova Zelanda', -41.3, 174.8, 554]
+  ['Grecia', 38.0, 23.7, 300], ['Turchia', 39.9, 32.9, 792], ['Russia', 55.8, 37.6, 643]
 ]
 
 const NAME_FALLBACK = { France: 250, Norway: 578, Somalia: 706, Macedonia: 807, 'North Macedonia': 807 }
@@ -168,7 +151,7 @@ function getTerritory(game, key) {
   return t
 }
 
-const owned = (game, jid) => Object.keys(game.territories).filter((k) => game.territories[k].owner === jid)
+const owned = (game, jid) => Object.keys(game.territories).filter((k) => game.territories[k].owner === jid && COUNTRY_MAP[k])
 const tag = (jid) => `@${String(jid).split('@')[0]}`
 const pairHas = (list, a, b) => list.some((p) => p.includes(a) && p.includes(b))
 const allied = (game, a, b) => pairHas(game.alliances, a, b)
@@ -282,6 +265,8 @@ function resolveArmy(game, army) {
   const player = game.players[owner]
   const homeKey = () => (owned(game, owner).includes(army.from) ? army.from : owned(game, owner)[0])
 
+  if (!dest) return { text: `💀 L'esercito di ${tag(owner)} si è disperso: destinazione non più valida.`, mentions }
+
   if (!player || !homeKey()) {
     return { text: `💀 L'esercito di ${tag(owner)} diretto in *${dest.name}* si è disperso: non ha più territori.`, mentions }
   }
@@ -350,7 +335,8 @@ let restored = false
 
 function dueEvents(game, now) {
   const events = []
-  for (const [key, t0] of Object.entries(game.territories)) {
+  for (const key of Object.keys(game.territories)) {
+    if (!COUNTRY_MAP[key]) continue
     const t = getTerritory(game, key)
     if (t.build && t.build.finishAt <= now) events.push({ at: t.build.finishAt, type: 'build', key })
     for (const q of t.queue) if (q.finishAt <= now) events.push({ at: q.finishAt, type: 'train', key, q })
@@ -418,8 +404,6 @@ function restoreAll(conn) {
   for (const chat of Object.keys(db.games)) settle(conn, chat)
 }
 
-// ---------------- Rendering immagini (Browserless) ----------------
-
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 let workingEndpoint = null
 
@@ -475,51 +459,16 @@ async function renderHtml(html, width, height) {
   throw new Error(browserlessDownReason)
 }
 
-function cardHtml({ title, sub, rows }) {
-  const body = rows.map(([k, v]) => `<div class="row"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')
-  return `<html><head><meta charset="utf-8"/><style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: 800px; background: #121418; font-family: 'Segoe UI', Arial, sans-serif; color: #fff; }
-    .wrap { padding: 36px 44px; background: linear-gradient(135deg, #1b2028, #0e1014); min-height: 100%; }
-    .tag { display: inline-block; padding: 6px 14px; border-radius: 14px; background: rgba(201,162,39,0.18); color: #c9a227; font-size: 13px; font-weight: 700; letter-spacing: 1px; }
-    h1 { margin-top: 14px; font-size: 38px; }
-    .sub { margin-top: 6px; color: #9aa3ad; font-size: 16px; }
-    .rows { margin-top: 22px; }
-    .row { display: flex; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 20px; }
-    .k { color: #b9c0c8; }
-    .v { font-weight: 700; text-align: right; max-width: 480px; }
-    .foot { margin-top: 20px; color: #6f7882; font-size: 13px; font-weight: 600; }
-  </style></head><body><div class="wrap">
-    <span class="tag">SUPREMACY 888</span>
-    <h1>${esc(title)}</h1>
-    <div class="sub">${esc(sub || '')}</div>
-    <div class="rows">${body}</div>
-    <div class="foot">888 BOT</div>
-  </div></body></html>`
-}
-
-async function sendCard(conn, m, card, mentions = []) {
-  let reason = ''
-  try {
-    const buffer = await renderHtml(cardHtml(card), 800, Math.min(1600, 250 + card.rows.length * 50))
-    return conn.sendMessage(m.chat, { image: buffer, caption: `🎖️ ${card.title}` }, { quoted: m })
-  } catch (e) {
-    reason = e?.message || String(e)
-  }
-  const text = `🎖️ *${card.title}*${card.sub ? `\n_${card.sub}_` : ''}\n\n` + card.rows.map(([k, v]) => `• ${k}: *${v}*`).join('\n') + `\n\n⚠️ _Immagine non disponibile: ${reason.slice(0, 160)}_`
-  return conn.sendMessage(m.chat, { text, mentions }, { quoted: m })
-}
-
-// ---------------- Mappa del mondo (disegnata dal bot, senza Browserless) ----------------
-
-const MAP_W = 1600
-const LAT_MAX = 84
-const LAT_MIN = -58
-const MAP_H = Math.round((MAP_W * (LAT_MAX - LAT_MIN)) / 360)
+const MAP_W = 1200
+const LON_MIN = -25
+const LON_MAX = 45
+const LAT_MIN = 33
+const LAT_MAX = 72
+const MAP_H = Math.round((MAP_W * (LAT_MAX - LAT_MIN)) / (LON_MAX - LON_MIN) / Math.cos((53 * Math.PI) / 180))
 const HEAD_H = 64
 
 const project = (lon, lat) => [
-  ((lon + 180) / 360) * MAP_W,
+  ((lon - LON_MIN) / (LON_MAX - LON_MIN)) * MAP_W,
   Math.max(0, Math.min(MAP_H, ((LAT_MAX - lat) / (LAT_MAX - LAT_MIN)) * MAP_H))
 ]
 
@@ -544,6 +493,13 @@ function decodeTopology(topo) {
       const a = i < 0 ? arcs[~i].slice().reverse() : arcs[i]
       for (let k = pts.length ? 1 : 0; k < a.length; k++) pts.push(a[k])
     }
+    let inside = false
+    for (let i = 0; i < pts.length; i++) {
+      const [lon, lat] = pts[i]
+      if (i && Math.abs(lon - pts[i - 1][0]) > 180) return null
+      if (lon >= LON_MIN - 5 && lon <= LON_MAX + 5 && lat >= LAT_MIN - 5 && lat <= LAT_MAX + 5) inside = true
+    }
+    if (!inside) return null
     const ring = []
     for (const [lon, lat] of pts) {
       const [x, y] = project(lon, lat)
@@ -723,7 +679,7 @@ class Canvas {
       }
       xs.sort((p, q) => p - q)
       for (let k = 0; k + 1 < xs.length; k += 2) {
-        for (let x = Math.round(xs[k]); x < Math.round(xs[k + 1]); x++) this.set(x, y, fill)
+        for (let x = Math.max(0, Math.round(xs[k])); x < Math.min(this.w, Math.round(xs[k + 1])); x++) this.set(x, y, fill)
       }
     }
     if (border) {
@@ -777,6 +733,41 @@ class Canvas {
   }
 }
 
+function cardHtml({ title, sub, rows }) {
+  const body = rows.map(([k, v]) => `<div class="row"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')
+  return `<html><head><meta charset="utf-8"/><style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 800px; background: #121418; font-family: 'Segoe UI', Arial, sans-serif; color: #fff; }
+    .wrap { padding: 36px 44px; background: linear-gradient(135deg, #1b2028, #0e1014); min-height: 100%; }
+    .tag { display: inline-block; padding: 6px 14px; border-radius: 14px; background: rgba(201,162,39,0.18); color: #c9a227; font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+    h1 { margin-top: 14px; font-size: 38px; }
+    .sub { margin-top: 6px; color: #9aa3ad; font-size: 16px; }
+    .rows { margin-top: 22px; }
+    .row { display: flex; justify-content: space-between; padding: 11px 0; border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 20px; }
+    .k { color: #b9c0c8; }
+    .v { font-weight: 700; text-align: right; max-width: 480px; }
+    .foot { margin-top: 20px; color: #6f7882; font-size: 13px; font-weight: 600; }
+  </style></head><body><div class="wrap">
+    <span class="tag">SUPREMACY 888</span>
+    <h1>${esc(title)}</h1>
+    <div class="sub">${esc(sub || '')}</div>
+    <div class="rows">${body}</div>
+    <div class="foot">888 BOT</div>
+  </div></body></html>`
+}
+
+async function sendCard(conn, m, card, mentions = []) {
+  let reason = ''
+  try {
+    const buffer = await renderHtml(cardHtml(card), 800, Math.min(1600, 250 + card.rows.length * 50))
+    return conn.sendMessage(m.chat, { image: buffer, caption: `🎖️ ${card.title}` }, { quoted: m })
+  } catch (e) {
+    reason = e?.message || String(e)
+  }
+  const text = `🎖️ *${card.title}*${card.sub ? `\n_${card.sub}_` : ''}\n\n` + card.rows.map(([k, v]) => `• ${k}: *${v}*`).join('\n') + `\n\n⚠️ _Immagine non disponibile: ${reason.slice(0, 160)}_`
+  return conn.sendMessage(m.chat, { text, mentions }, { quoted: m })
+}
+
 function playerColor(game, jid) {
   const p = game.players[jid]
   if (p && p.ci === undefined) p.ci = Object.keys(game.players).indexOf(jid)
@@ -800,7 +791,7 @@ async function buildMapImage(conn, game) {
   const names = {}
   for (const id of activePlayers) names[id] = await displayName(conn, id)
 
-  const legendRows = Math.max(1, Math.ceil(activePlayers.length / 4))
+  const legendRows = Math.max(1, Math.ceil(activePlayers.length / 3))
   const footH = 56 + legendRows * 34
   const cv = new Canvas(MAP_W, HEAD_H + MAP_H + footH, hexRgb('#0b1520'))
 
@@ -858,8 +849,8 @@ async function buildMapImage(conn, game) {
 
   if (!activePlayers.length) cv.text('NESSUN GIOCATORE: USA .SG SCEGLI', 28, 56, 2, [141, 151, 161])
   activePlayers.forEach((id, i) => {
-    const x = 28 + (i % 4) * 392
-    const y = 52 + Math.floor(i / 4) * 34
+    const x = 28 + (i % 3) * 380
+    const y = 52 + Math.floor(i / 3) * 34
     cv.circle(x + 8, y + 9, 8, colorOf[id], [255, 255, 255])
     const label = `${String(names[id]).slice(0, 14)} ${owned(game, id).length}`
     cv.text(label, x + 26, y + 2, 2, [255, 255, 255])
@@ -868,13 +859,161 @@ async function buildMapImage(conn, game) {
   return { buffer: cv.png(), taken, hasShapes: Boolean(w), activePlayers }
 }
 
+const UNIT_EMOJI = { fanteria: '🪖', cavalleria: '🐎', autoblindo: '🚙', artiglieria: '💥', carroarmato: '🛡️', caccia: '✈️', bombardiere: '🛩️', sottomarino: '🌊', cacciatorpediniere: '🚢', incrociatore: '⛴️', corazzata: '⚓' }
+const BUILD_EMOJI = { caserma: '🏕️', officina: '🔧', aeroporto: '🛫', cantiere: '⚓', industria: '🏭', fortezza: '🏰' }
+
+const PHOTOS = {}
+const photoCache = new Map()
+
+async function photoUri(key) {
+  const url = PHOTOS[key]
+  if (!url) return null
+  if (photoCache.has(key)) return photoCache.get(key)
+  try {
+    const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 20000 })
+    const uri = `data:${r.headers['content-type'] || 'image/jpeg'};base64,${Buffer.from(r.data).toString('base64')}`
+    photoCache.set(key, uri)
+    return uri
+  } catch {
+    return null
+  }
+}
+
+function slideHtml({ emoji, photo, title, sub, lines }) {
+  const hero = photo ? `<img src="${photo}"/>` : `<span class="emo">${emoji}</span>`
+  const rows = lines.map(([k, v]) => `<div class="row"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')
+  return `<html><head><meta charset="utf-8"/><style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 800px; background: #121418; font-family: 'Segoe UI', Arial, sans-serif; color: #fff; }
+    .hero { height: 300px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #243042, #0e1014); overflow: hidden; }
+    .hero img { width: 100%; height: 100%; object-fit: cover; }
+    .emo { font-size: 170px; }
+    .body { padding: 26px 40px; }
+    .tag { display: inline-block; padding: 5px 12px; border-radius: 12px; background: rgba(201,162,39,0.18); color: #c9a227; font-size: 12px; font-weight: 700; letter-spacing: 1px; }
+    h1 { margin-top: 10px; font-size: 38px; }
+    .sub { margin-top: 4px; color: #9aa3ad; font-size: 16px; }
+    .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 20px; }
+    .k { color: #b9c0c8; } .v { font-weight: 700; text-align: right; max-width: 460px; }
+  </style></head><body>
+    <div class="hero">${hero}</div>
+    <div class="body"><span class="tag">SUPREMACY 888</span><h1>${esc(title)}</h1><div class="sub">${esc(sub || '')}</div>
+    <div style="margin-top:14px">${rows}</div></div>
+  </body></html>`
+}
+
+function slideCanvas({ title, sub, lines }) {
+  const cv = new Canvas(800, 440, hexRgb('#121418'))
+  cv.rect(0, 0, 800, 8, hexRgb('#c9a227'))
+  cv.text(title, 30, 34, 5, [255, 255, 255])
+  cv.text(sub || '', 30, 92, 3, hexRgb('#9aa3ad'))
+  lines.slice(0, 8).forEach(([k, v], i) => cv.text(`${k}: ${v}`.slice(0, 40), 30, 144 + i * 34, 3, [230, 230, 230]))
+  return cv.png()
+}
+
+async function renderSlide(slide) {
+  const photo = await photoUri(slide.key)
+  try {
+    return await renderHtml(slideHtml({ ...slide, photo }), 800, 760)
+  } catch {
+    return slideCanvas(slide)
+  }
+}
+
+function buildStatusSlides(game, jid, player, capKey) {
+  const keys = owned(game, jid)
+  const res = resView(player)
+  const slides = [{
+    key: 'impero', emoji: '🎖️', title: COUNTRY_MAP[capKey].name, sub: `Capitale · ${keys.length} ${keys.length === 1 ? 'territorio' : 'territori'}`,
+    lines: [...RES.map((r) => [`${RES_EMOJI[r]} ${r}`, res[r]]), ['⏩ Velocità', `${game.speed} h/min`]]
+  }]
+
+  const totals = {}
+  const where = {}
+  const builds = {}
+  for (const k of keys) {
+    const t = getTerritory(game, k)
+    for (const [u, n] of Object.entries(t.troops)) {
+      totals[u] = (totals[u] || 0) + n
+      ;(where[u] ||= []).push(`${COUNTRY_MAP[k].name} ${n}`)
+    }
+    for (const [b, l] of Object.entries(t.buildings)) (builds[b] ||= []).push(`${COUNTRY_MAP[k].name} liv.${l}`)
+  }
+
+  for (const [u, n] of Object.entries(totals)) {
+    const d = UNITS[u]
+    slides.push({
+      key: u, emoji: UNIT_EMOJI[u] || '🪖', title: `${d.name} ×${n}`, sub: `Truppe di ${d.branch}`,
+      lines: [['⚔️ Attacco', d.att], ['🛡️ Difesa', d.dif], ['🚶 Velocità', `${d.vel} km/h`], ['📍 Dove', where[u].slice(0, 3).join(', ')]]
+    })
+  }
+
+  for (const [b, list] of Object.entries(builds)) {
+    slides.push({
+      key: b, emoji: BUILD_EMOJI[b] || '🏗️', title: BUILDINGS[b].name, sub: BUILDINGS[b].info.slice(0, 60),
+      lines: [['📍 Dove', list.slice(0, 3).join(', ')], ['⏱️ Tempo base', `${BUILDINGS[b].hours}h`]]
+    })
+  }
+
+  const training = keys.reduce((s, k) => s + getTerritory(game, k).queue.reduce((a, q) => a + q.n, 0), 0)
+  const marching = game.armies.filter((a) => a.owner === jid).length
+  const wars = game.wars.filter((x) => x.includes(jid)).length
+  const allies = game.alliances.filter((x) => x.includes(jid)).length
+  const last = {
+    key: 'militare', emoji: '⚔️', title: 'Situazione militare', sub: 'Eserciti e diplomazia',
+    lines: [['🪖 In addestramento', training], ['🚩 Eserciti in marcia', marching], ['⚔️ Guerre', wars], ['🤝 Alleanze', allies]]
+  }
+  return [...slides.slice(0, 9), last]
+}
+
+async function sendCarousel(conn, m, items, intro, buttonId) {
+  const chat = m.chat
+  try {
+    const mod = await import('@whiskeysockets/baileys')
+    const B = mod.proto ? mod : mod.default
+    const { generateWAMessageFromContent, prepareWAMessageMedia, proto } = B
+    const IM = proto.Message.InteractiveMessage
+    const cards = []
+    for (const it of items) {
+      const media = await prepareWAMessageMedia({ image: it.buffer }, { upload: conn.waUploadToServer })
+      cards.push({
+        body: IM.Body.create({ text: it.body }),
+        footer: IM.Footer.create({ text: '888 BOT' }),
+        header: IM.Header.create({ hasMediaAttachment: true, imageMessage: media.imageMessage }),
+        nativeFlowMessage: IM.NativeFlowMessage.create({
+          buttons: [{ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: '🔄 Aggiorna', id: buttonId }) }]
+        })
+      })
+    }
+    const msg = generateWAMessageFromContent(chat, {
+      viewOnceMessage: {
+        message: {
+          messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
+          interactiveMessage: IM.create({
+            body: IM.Body.create({ text: intro }),
+            footer: IM.Footer.create({ text: '888 BOT' }),
+            carouselMessage: IM.CarouselMessage.create({ cards, messageVersion: 1 })
+          })
+        }
+      }
+    }, { quoted: m })
+    await conn.relayMessage(chat, msg.message, { messageId: msg.key.id })
+    return
+  } catch (e) {
+    console.error('[sg] carosello nativo fallito, uso le immagini singole:', e.message)
+  }
+  await conn.sendMessage(chat, { text: intro }, { quoted: m })
+  for (const it of items) {
+    try { await conn.sendMessage(chat, { image: it.buffer, caption: it.body }) } catch (e) { console.error('[sg] invio slide fallito:', e.message) }
+  }
+}
+
 function helpText(p) {
   return `🎖️ *SUPREMACY 888*
-Scegli una nazione, costruisci, addestra, dichiara guerra e conquista il mondo.
+Scegli una nazione, costruisci, addestra, dichiara guerra e conquista l'Europa.
 
 🌍 *Mondo*
 ${p}sg paesi → mappa con paesi liberi e occupati
-${p}sg lista [pagina] → elenco dei 100 paesi
+${p}sg lista [pagina] → elenco dei paesi europei
 ${p}sg scegli <paese> · ${p}sg info <paese>
 
 📊 *Impero*
@@ -1093,25 +1232,13 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
   }
 
   if (sub === 'stato') {
-    const keys = owned(game, jid)
-    const troops = keys.reduce((s, k) => s + totalUnits(game.territories[k].troops), 0)
-    const training = keys.reduce((s, k) => s + getTerritory(game, k).queue.reduce((a, q) => a + q.n, 0), 0)
-    const mine = game.armies.filter((a) => a.owner === jid)
-    const wars = game.wars.filter((x) => x.includes(jid)).length
-    const allies = game.alliances.filter((x) => x.includes(jid)).length
-    const res = resView(player)
-    return sendCard(conn, m, {
-      title: COUNTRY_MAP[capitalOf()].name,
-      sub: `Capitale · ${keys.length} ${keys.length === 1 ? 'territorio' : 'territori'}`,
-      rows: [
-        ...RES.map((r) => [`${RES_EMOJI[r]} ${r}`, res[r]]),
-        ['Truppe nei territori', troops],
-        ['In addestramento', training],
-        ['Eserciti in marcia', mine.length],
-        ['Guerre · Alleanze', `${wars} · ${allies}`],
-        ['Velocità di gioco', `${game.speed} h/min`]
-      ]
-    }, [jid])
+    await conn.sendMessage(chat, { react: { text: '⏳', key: m.key } }).catch(() => {})
+    const slides = buildStatusSlides(game, jid, player, capitalOf())
+    const items = []
+    for (const s of slides) {
+      items.push({ buffer: await renderSlide(s), body: `*${s.title}*\n${s.sub || ''}\n\n` + s.lines.map(([k, v]) => `${k}: ${v}`).join('\n') })
+    }
+    return sendCarousel(conn, m, items, `🎖️ ${tag(jid)} · il tuo impero`, `${p}sg stato`)
   }
 
   if (sub === 'truppe') {

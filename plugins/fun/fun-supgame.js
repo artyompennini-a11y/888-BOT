@@ -459,7 +459,7 @@ async function renderHtml(html, width, height) {
   throw new Error(browserlessDownReason)
 }
 
-const MAP_W = 1200
+const MAP_W = 1600
 const LON_MIN = -25
 const LON_MAX = 45
 const LAT_MIN = 33
@@ -782,6 +782,26 @@ async function displayName(conn, jid) {
   return `+${String(jid).split('@')[0]}`
 }
 
+const SHORT = { 'Macedonia del Nord': 'Macedonia' }
+const FREE_GREENS = ['#3f9e6b', '#4aa873', '#379067']
+
+function drawLabel(cv, placed, name, x, y, fg, outline) {
+  const label = SHORT[name] || name
+  const sc = 2
+  const w = label.length * 6 * sc
+  const h = 7 * sc
+  const spots = [[-w / 2, 9], [-w / 2, -h - 9], [11, -h / 2], [-w - 11, -h / 2], [-w / 2, 24], [-w / 2, -h - 24], [14, 8], [-w - 14, -h - 8]]
+  for (const [ox, oy] of spots) {
+    const rx = x + ox
+    const ry = y + oy
+    if (rx < 4 || rx + w > MAP_W - 4 || ry < 4 || ry + h > MAP_H - 4) continue
+    if (placed.some((r) => rx < r[0] + r[2] + 4 && rx + w + 4 > r[0] && ry < r[1] + r[3] + 3 && ry + h + 3 > r[1])) continue
+    placed.push([rx, ry, w, h])
+    cv.text(label, rx, ry, sc, fg, outline)
+    return
+  }
+}
+
 async function buildMapImage(conn, game) {
   const w = await loadWorld()
   const activePlayers = Object.keys(game.players).filter((id) => owned(game, id).length)
@@ -791,27 +811,42 @@ async function buildMapImage(conn, game) {
   const names = {}
   for (const id of activePlayers) names[id] = await displayName(conn, id)
 
-  const legendRows = Math.max(1, Math.ceil(activePlayers.length / 3))
+  const legendRows = Math.max(1, Math.ceil(activePlayers.length / 4))
   const footH = 56 + legendRows * 34
   const cv = new Canvas(MAP_W, HEAD_H + MAP_H + footH, hexRgb('#0b1520'))
 
   const taken = COUNTRIES.filter((c) => game.territories[norm(c[0])]?.owner).length
   cv.rect(0, 0, MAP_W, HEAD_H, hexRgb('#121821'))
+  cv.rect(0, HEAD_H - 3, MAP_W, 3, hexRgb('#c9a227'))
   cv.text('SUPREMACY 888 - MAPPA', 28, 20, 3, [255, 255, 255])
   const right = `${taken}/${COUNTRIES.length} PAESI OCCUPATI`
   cv.text(right, MAP_W - 28 - right.length * 18, 20, 3, hexRgb('#c9a227'))
 
   cv.oy = HEAD_H
-  cv.rect(0, 0, MAP_W, MAP_H, hexRgb('#0f2233'))
+  for (let y = 0; y < MAP_H; y++) {
+    const f = y / MAP_H
+    cv.rect(0, y, MAP_W, 1, [Math.round(10 + 8 * f), Math.round(28 + 30 * f), Math.round(46 + 40 * f)])
+  }
 
-  const border = hexRgb('#0f1722')
+  const grid = [24, 54, 78]
+  for (let lon = -20; lon <= 40; lon += 10) {
+    const [gx] = project(lon, 0)
+    cv.line(gx, 0, gx, MAP_H, grid, 6)
+  }
+  for (let lat = 40; lat <= 70; lat += 10) {
+    const [, gy] = project(0, lat)
+    cv.line(0, gy, MAP_W, gy, grid, 6)
+  }
+
+  const border = hexRgb('#0e1a24')
   if (w) {
-    cv.polygon(w.other, hexRgb('#2b3340'), border)
+    cv.polygon(w.other, hexRgb('#39424f'), hexRgb('#242c37'))
     for (const c of COUNTRIES) {
       const rings = w.byIso.get(c[3])
       if (!rings) continue
       const t = game.territories[norm(c[0])]
-      cv.polygon(rings, t?.owner ? colorOf[t.owner] || [136, 136, 136] : hexRgb('#2f9e5b'), border)
+      const free = hexRgb(FREE_GREENS[hashString(c[0]) % FREE_GREENS.length])
+      cv.polygon(rings, t?.owner ? colorOf[t.owner] || [136, 136, 136] : free, border)
     }
   }
 
@@ -829,18 +864,20 @@ async function buildMapImage(conn, game) {
   for (const c of COUNTRIES) {
     const [x, y] = project(c[2], c[1])
     const t = game.territories[norm(c[0])]
-    if (t?.owner) {
-      cv.circle(x, y, 5, colorOf[t.owner] || [255, 255, 255], [255, 255, 255])
-      cv.text(c[0], x + 9, y - 7, 2, [255, 255, 255], [11, 15, 20])
-    } else {
-      cv.circle(x, y, w ? 2 : 4, hexRgb('#9be7b6'), hexRgb('#0b1520'))
-    }
+    if (t?.owner) cv.circle(x, y, 5, colorOf[t.owner] || [255, 255, 255], [255, 255, 255])
+    else cv.circle(x, y, 3, [235, 250, 240], [11, 21, 32])
+  }
+
+  const placed = []
+  for (const c of COUNTRIES) {
+    const [x, y] = project(c[2], c[1])
+    drawLabel(cv, placed, c[0], x, y, [255, 255, 255], [11, 15, 20])
   }
 
   cv.oy = HEAD_H + MAP_H
   cv.rect(0, 0, MAP_W, footH, hexRgb('#121821'))
   let kx = 28
-  for (const [label, col] of [['LIBERO', '#2f9e5b'], ['OCCUPATO', '#e63946'], ['NON GIOCABILE', '#2b3340']]) {
+  for (const [label, col] of [['LIBERO', '#3f9e6b'], ['OCCUPATO', '#e63946'], ['NON GIOCABILE', '#39424f']]) {
     cv.rect(kx, 12, 16, 16, hexRgb(col))
     kx += 26 + cv.text(label, kx + 26, 14, 2, [195, 203, 211]) + 24
   }
@@ -849,8 +886,8 @@ async function buildMapImage(conn, game) {
 
   if (!activePlayers.length) cv.text('NESSUN GIOCATORE: USA .SG SCEGLI', 28, 56, 2, [141, 151, 161])
   activePlayers.forEach((id, i) => {
-    const x = 28 + (i % 3) * 380
-    const y = 52 + Math.floor(i / 3) * 34
+    const x = 28 + (i % 4) * 392
+    const y = 52 + Math.floor(i / 4) * 34
     cv.circle(x + 8, y + 9, 8, colorOf[id], [255, 255, 255])
     const label = `${String(names[id]).slice(0, 14)} ${owned(game, id).length}`
     cv.text(label, x + 26, y + 2, 2, [255, 255, 255])
@@ -859,71 +896,156 @@ async function buildMapImage(conn, game) {
   return { buffer: cv.png(), taken, hasShapes: Boolean(w), activePlayers }
 }
 
-const UNIT_EMOJI = { fanteria: '🪖', cavalleria: '🐎', autoblindo: '🚙', artiglieria: '💥', carroarmato: '🛡️', caccia: '✈️', bombardiere: '🛩️', sottomarino: '🌊', cacciatorpediniere: '🚢', incrociatore: '⛴️', corazzata: '⚓' }
-const BUILD_EMOJI = { caserma: '🏕️', officina: '🔧', aeroporto: '🛫', cantiere: '⚓', industria: '🏭', fortezza: '🏰' }
+const THEMES = { impero: '#6b5a1f', terra: '#3d5a35', aria: '#35557a', mare: '#1f4c66', edificio: '#5e4a35', militare: '#6a2b2b' }
+const WHITE = [233, 238, 243]
+const GOLD = [201, 162, 39]
 
-const PHOTOS = {}
-const photoCache = new Map()
+function drawIcon(cv, key, cx, cy, bg) {
+  const W = WHITE
+  const poly = (pts, col) => cv.polygon([pts], col)
+  const wheel = (x, y, r) => { cv.circle(x, y, r, W, GOLD); cv.circle(x, y, Math.round(r / 2), bg) }
+  const ships = { cacciatorpediniere: 1, incrociatore: 2, corazzata: 3 }
 
-async function photoUri(key) {
-  const url = PHOTOS[key]
-  if (!url) return null
-  if (photoCache.has(key)) return photoCache.get(key)
-  try {
-    const r = await axios.get(url, { responseType: 'arraybuffer', timeout: 20000 })
-    const uri = `data:${r.headers['content-type'] || 'image/jpeg'};base64,${Buffer.from(r.data).toString('base64')}`
-    photoCache.set(key, uri)
-    return uri
-  } catch {
-    return null
+  if (key === 'fanteria') {
+    cv.circle(cx, cy - 58, 16, W)
+    cv.rect(cx - 20, cy - 84, 40, 12, W)
+    cv.rect(cx - 22, cy - 38, 44, 70, W)
+    cv.rect(cx - 22, cy + 32, 18, 52, W)
+    cv.rect(cx + 4, cy + 32, 18, 52, W)
+    cv.line(cx + 30, cy - 70, cx + 30, cy + 40, GOLD, 0, 6)
+  } else if (key === 'cavalleria') {
+    cv.rect(cx - 60, cy - 20, 100, 40, W)
+    cv.rect(cx + 28, cy - 62, 22, 50, W)
+    cv.rect(cx + 28, cy - 74, 46, 22, W)
+    for (const dx of [-56, -32, 14, 34]) cv.rect(cx + dx, cy + 20, 12, 58, W)
+    cv.line(cx - 60, cy - 14, cx - 86, cy + 32, GOLD, 0, 6)
+  } else if (key === 'artiglieria') {
+    wheel(cx - 20, cy + 34, 38)
+    cv.line(cx - 20, cy + 14, cx + 90, cy - 40, W, 0, 16)
+    cv.rect(cx - 70, cy + 10, 70, 10, W)
+  } else if (key === 'carroarmato') {
+    cv.rect(cx - 95, cy + 10, 190, 42, W)
+    cv.rect(cx - 75, cy - 20, 150, 34, W)
+    cv.rect(cx - 32, cy - 54, 74, 36, W)
+    cv.line(cx + 42, cy - 38, cx + 130, cy - 38, GOLD, 0, 9)
+    for (let dx = -66; dx <= 66; dx += 33) cv.circle(cx + dx, cy + 31, 12, bg)
+  } else if (key === 'autoblindo') {
+    cv.rect(cx - 85, cy - 20, 170, 46, W)
+    cv.rect(cx - 34, cy - 52, 76, 34, W)
+    cv.line(cx + 42, cy - 36, cx + 100, cy - 36, GOLD, 0, 7)
+    wheel(cx - 55, cy + 30, 22)
+    wheel(cx + 55, cy + 30, 22)
+  } else if (key === 'caccia') {
+    poly([[cx - 100, cy], [cx + 80, cy - 8], [cx + 105, cy], [cx + 80, cy + 8]], W)
+    poly([[cx - 10, cy], [cx - 55, cy - 75], [cx - 32, cy - 75], [cx + 35, cy]], W)
+    poly([[cx - 10, cy], [cx - 55, cy + 75], [cx - 32, cy + 75], [cx + 35, cy]], W)
+    poly([[cx - 100, cy], [cx - 120, cy - 34], [cx - 98, cy - 34], [cx - 62, cy]], GOLD)
+  } else if (key === 'bombardiere') {
+    cv.rect(cx - 105, cy - 11, 205, 22, W)
+    cv.circle(cx + 100, cy, 11, W)
+    cv.rect(cx - 25, cy - 85, 42, 170, W)
+    cv.rect(cx - 105, cy - 38, 22, 76, GOLD)
+  } else if (key === 'sottomarino') {
+    cv.rect(cx - 90, cy - 18, 180, 36, W)
+    cv.circle(cx - 90, cy, 18, W)
+    cv.circle(cx + 90, cy, 18, W)
+    cv.rect(cx - 20, cy - 46, 42, 30, W)
+    cv.rect(cx + 8, cy - 66, 6, 22, W)
+    cv.rect(cx - 122, cy - 22, 8, 44, GOLD)
+    cv.line(cx - 120, cy + 52, cx + 120, cy + 52, [90, 160, 200], 8, 4)
+  } else if (ships[key]) {
+    poly([[cx - 115, cy], [cx + 115, cy], [cx + 82, cy + 38], [cx - 82, cy + 38]], W)
+    for (let i = 0; i < ships[key]; i++) {
+      cv.rect(cx - 85 + i * 56, cy - 26, 42, 26, W)
+      cv.rect(cx - 68 + i * 56, cy - 56, 6, 30, GOLD)
+    }
+    cv.line(cx + 70, cy - 12, cx + 120, cy - 12, GOLD, 0, 6)
+    cv.line(cx - 130, cy + 54, cx + 130, cy + 54, [90, 160, 200], 8, 4)
+  } else if (key === 'caserma') {
+    cv.rect(cx - 80, cy - 10, 160, 72, W)
+    poly([[cx - 96, cy - 10], [cx + 96, cy - 10], [cx, cy - 60]], GOLD)
+    cv.rect(cx - 14, cy + 22, 28, 40, bg)
+    cv.rect(cx - 2, cy - 104, 4, 44, W)
+    cv.rect(cx + 2, cy - 104, 30, 18, GOLD)
+  } else if (key === 'officina') {
+    cv.rect(cx - 90, cy - 10, 180, 72, W)
+    for (let i = 0; i < 3; i++) poly([[cx - 90 + i * 60, cy - 10], [cx - 90 + i * 60, cy - 42], [cx - 30 + i * 60, cy - 10]], W)
+    cv.rect(cx + 62, cy - 76, 18, 66, W)
+    cv.circle(cx, cy + 28, 18, bg, GOLD)
+  } else if (key === 'aeroporto') {
+    poly([[cx - 115, cy + 62], [cx + 115, cy + 62], [cx + 80, cy + 20], [cx - 80, cy + 20]], [120, 130, 140])
+    cv.line(cx - 70, cy + 41, cx + 70, cy + 41, W, 12, 4)
+    cv.rect(cx - 8, cy - 70, 16, 90, W)
+    cv.rect(cx - 32, cy - 94, 64, 26, GOLD)
+  } else if (key === 'cantiere') {
+    cv.rect(cx - 100, cy + 40, 200, 22, W)
+    cv.rect(cx - 56, cy - 84, 14, 124, W)
+    cv.rect(cx - 56, cy - 84, 140, 12, W)
+    cv.line(cx + 74, cy - 72, cx + 74, cy - 8, GOLD, 0, 3)
+    cv.rect(cx + 64, cy - 8, 20, 14, GOLD)
+  } else if (key === 'industria') {
+    cv.rect(cx - 90, cy - 10, 180, 72, W)
+    cv.rect(cx - 62, cy - 72, 20, 62, W)
+    cv.rect(cx - 22, cy - 52, 20, 42, W)
+    for (let i = 0; i < 4; i++) cv.rect(cx - 72 + i * 40, cy + 12, 22, 22, bg)
+    cv.circle(cx - 52, cy - 88, 11, [150, 160, 170])
+    cv.circle(cx - 36, cy - 104, 9, [130, 140, 150])
+  } else if (key === 'fortezza') {
+    cv.rect(cx - 80, cy - 20, 160, 82, W)
+    for (let i = 0; i < 5; i++) cv.rect(cx - 80 + i * 36, cy - 40, 24, 20, W)
+    cv.rect(cx - 104, cy - 54, 32, 116, W)
+    cv.rect(cx + 72, cy - 54, 32, 116, W)
+    for (const tx of [cx - 104, cx + 72]) for (let i = 0; i < 3; i++) cv.rect(tx + i * 12, cy - 68, 8, 14, W)
+    cv.rect(cx - 18, cy + 22, 36, 40, bg)
+  } else if (key === 'militare') {
+    cv.line(cx - 60, cy - 60, cx + 60, cy + 60, W, 0, 10)
+    cv.line(cx + 60, cy - 60, cx - 60, cy + 60, W, 0, 10)
+    cv.circle(cx, cy, 14, GOLD)
+  } else {
+    const pts = []
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? 24 : 54
+      const a = -Math.PI / 2 + (i * Math.PI) / 5
+      pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)])
+    }
+    poly(pts, GOLD)
   }
 }
 
-function slideHtml({ emoji, photo, title, sub, lines }) {
-  const hero = photo ? `<img src="${photo}"/>` : `<span class="emo">${emoji}</span>`
-  const rows = lines.map(([k, v]) => `<div class="row"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')
-  return `<html><head><meta charset="utf-8"/><style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: 800px; background: #121418; font-family: 'Segoe UI', Arial, sans-serif; color: #fff; }
-    .hero { height: 300px; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #243042, #0e1014); overflow: hidden; }
-    .hero img { width: 100%; height: 100%; object-fit: cover; }
-    .emo { font-size: 170px; }
-    .body { padding: 26px 40px; }
-    .tag { display: inline-block; padding: 5px 12px; border-radius: 12px; background: rgba(201,162,39,0.18); color: #c9a227; font-size: 12px; font-weight: 700; letter-spacing: 1px; }
-    h1 { margin-top: 10px; font-size: 38px; }
-    .sub { margin-top: 4px; color: #9aa3ad; font-size: 16px; }
-    .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 20px; }
-    .k { color: #b9c0c8; } .v { font-weight: 700; text-align: right; max-width: 460px; }
-  </style></head><body>
-    <div class="hero">${hero}</div>
-    <div class="body"><span class="tag">SUPREMACY 888</span><h1>${esc(title)}</h1><div class="sub">${esc(sub || '')}</div>
-    <div style="margin-top:14px">${rows}</div></div>
-  </body></html>`
-}
-
-function slideCanvas({ title, sub, lines }) {
-  const cv = new Canvas(800, 440, hexRgb('#121418'))
-  cv.rect(0, 0, 800, 8, hexRgb('#c9a227'))
-  cv.text(title, 30, 34, 5, [255, 255, 255])
-  cv.text(sub || '', 30, 92, 3, hexRgb('#9aa3ad'))
-  lines.slice(0, 8).forEach(([k, v], i) => cv.text(`${k}: ${v}`.slice(0, 40), 30, 144 + i * 34, 3, [230, 230, 230]))
+function slideCanvas({ key, theme, title, sub, lines }) {
+  const W = 800
+  const rows = lines.slice(0, 8)
+  const H = 360 + rows.length * 40 + 24
+  const cv = new Canvas(W, H, hexRgb('#121418'))
+  const base = hexRgb(THEMES[theme] || '#243042')
+  for (let y = 0; y < 240; y++) {
+    const f = 1 - 0.55 * (y / 240)
+    cv.rect(0, y, W, 1, [Math.round(base[0] * f), Math.round(base[1] * f), Math.round(base[2] * f)])
+  }
+  const bg = base.map((v) => Math.round(v * 0.7))
+  cv.rect(0, 0, W, 8, GOLD)
+  drawIcon(cv, key, 400, 128, bg)
+  cv.text(String(title).slice(0, 26), 30, 262, 5, WHITE)
+  cv.text(String(sub || '').slice(0, 42), 30, 308, 3, hexRgb('#9aa3ad'))
+  rows.forEach(([k, v], i) => {
+    const y = 356 + i * 40
+    const label = String(k).replace(/[^\p{L}\p{N} ]/gu, '').trim()
+    const val = String(v).slice(0, 24)
+    cv.rect(30, y + 30, 740, 1, hexRgb('#2a313b'))
+    cv.text(label, 30, y, 3, hexRgb('#b9c0c8'))
+    cv.text(val, 770 - val.length * 18, y, 3, WHITE)
+  })
   return cv.png()
 }
 
-async function renderSlide(slide) {
-  const photo = await photoUri(slide.key)
-  try {
-    return await renderHtml(slideHtml({ ...slide, photo }), 800, 760)
-  } catch {
-    return slideCanvas(slide)
-  }
-}
+const UNIT_EMOJI = {}
+const BUILD_EMOJI = {}
 
 function buildStatusSlides(game, jid, player, capKey) {
   const keys = owned(game, jid)
   const res = resView(player)
   const slides = [{
-    key: 'impero', emoji: '🎖️', title: COUNTRY_MAP[capKey].name, sub: `Capitale · ${keys.length} ${keys.length === 1 ? 'territorio' : 'territori'}`,
+    key: 'impero', theme: 'impero', title: COUNTRY_MAP[capKey].name, sub: `Capitale · ${keys.length} ${keys.length === 1 ? 'territorio' : 'territori'}`,
     lines: [...RES.map((r) => [`${RES_EMOJI[r]} ${r}`, res[r]]), ['⏩ Velocità', `${game.speed} h/min`]]
   }]
 
@@ -942,15 +1064,15 @@ function buildStatusSlides(game, jid, player, capKey) {
   for (const [u, n] of Object.entries(totals)) {
     const d = UNITS[u]
     slides.push({
-      key: u, emoji: UNIT_EMOJI[u] || '🪖', title: `${d.name} ×${n}`, sub: `Truppe di ${d.branch}`,
-      lines: [['⚔️ Attacco', d.att], ['🛡️ Difesa', d.dif], ['🚶 Velocità', `${d.vel} km/h`], ['📍 Dove', where[u].slice(0, 3).join(', ')]]
+      key: u, theme: d.branch, title: `${d.name} x${n}`, sub: `Truppe di ${d.branch}`,
+      lines: [['⚔️ Attacco', d.att], ['🛡️ Difesa', d.dif], ['🚶 Velocità', `${d.vel} km/h`], ['📍 Dove', where[u].slice(0, 2).join(', ')]]
     })
   }
 
   for (const [b, list] of Object.entries(builds)) {
     slides.push({
-      key: b, emoji: BUILD_EMOJI[b] || '🏗️', title: BUILDINGS[b].name, sub: BUILDINGS[b].info.slice(0, 60),
-      lines: [['📍 Dove', list.slice(0, 3).join(', ')], ['⏱️ Tempo base', `${BUILDINGS[b].hours}h`]]
+      key: b, theme: 'edificio', title: BUILDINGS[b].name, sub: BUILDINGS[b].info.slice(0, 42),
+      lines: [['📍 Dove', list.slice(0, 2).join(', ')], ['⏱️ Tempo base', `${BUILDINGS[b].hours}h`]]
     })
   }
 
@@ -959,47 +1081,54 @@ function buildStatusSlides(game, jid, player, capKey) {
   const wars = game.wars.filter((x) => x.includes(jid)).length
   const allies = game.alliances.filter((x) => x.includes(jid)).length
   const last = {
-    key: 'militare', emoji: '⚔️', title: 'Situazione militare', sub: 'Eserciti e diplomazia',
+    key: 'militare', theme: 'militare', title: 'Situazione militare', sub: 'Eserciti e diplomazia',
     lines: [['🪖 In addestramento', training], ['🚩 Eserciti in marcia', marching], ['⚔️ Guerre', wars], ['🤝 Alleanze', allies]]
   }
   return [...slides.slice(0, 9), last]
 }
 
+const USE_NATIVE_CAROUSEL = true
+
+const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))])
+
 async function sendCarousel(conn, m, items, intro, buttonId) {
   const chat = m.chat
-  try {
-    const mod = await import('@whiskeysockets/baileys')
-    const B = mod.proto ? mod : mod.default
-    const { generateWAMessageFromContent, prepareWAMessageMedia, proto } = B
-    const IM = proto.Message.InteractiveMessage
-    const cards = []
-    for (const it of items) {
-      const media = await prepareWAMessageMedia({ image: it.buffer }, { upload: conn.waUploadToServer })
-      cards.push({
-        body: IM.Body.create({ text: it.body }),
-        footer: IM.Footer.create({ text: '888 BOT' }),
-        header: IM.Header.create({ hasMediaAttachment: true, imageMessage: media.imageMessage }),
-        nativeFlowMessage: IM.NativeFlowMessage.create({
-          buttons: [{ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: '🔄 Aggiorna', id: buttonId }) }]
-        })
-      })
-    }
-    const msg = generateWAMessageFromContent(chat, {
-      viewOnceMessage: {
-        message: {
-          messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
-          interactiveMessage: IM.create({
-            body: IM.Body.create({ text: intro }),
+  if (USE_NATIVE_CAROUSEL) {
+    try {
+      await withTimeout((async () => {
+        const mod = await import('@whiskeysockets/baileys')
+        const B = mod.proto ? mod : mod.default
+        const { generateWAMessageFromContent, prepareWAMessageMedia, proto } = B
+        const IM = proto.Message.InteractiveMessage
+        const cards = await Promise.all(items.map(async (it) => {
+          const media = await prepareWAMessageMedia({ image: it.buffer }, { upload: conn.waUploadToServer })
+          return {
+            body: IM.Body.create({ text: it.body }),
             footer: IM.Footer.create({ text: '888 BOT' }),
-            carouselMessage: IM.CarouselMessage.create({ cards, messageVersion: 1 })
-          })
-        }
-      }
-    }, { quoted: m })
-    await conn.relayMessage(chat, msg.message, { messageId: msg.key.id })
-    return
-  } catch (e) {
-    console.error('[sg] carosello nativo fallito, uso le immagini singole:', e.message)
+            header: IM.Header.create({ hasMediaAttachment: true, imageMessage: media.imageMessage }),
+            nativeFlowMessage: IM.NativeFlowMessage.create({
+              buttons: [{ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: '🔄 Aggiorna', id: buttonId }) }]
+            })
+          }
+        }))
+        const msg = generateWAMessageFromContent(chat, {
+          viewOnceMessage: {
+            message: {
+              messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
+              interactiveMessage: IM.create({
+                body: IM.Body.create({ text: intro }),
+                footer: IM.Footer.create({ text: '888 BOT' }),
+                carouselMessage: IM.CarouselMessage.create({ cards, messageVersion: 1 })
+              })
+            }
+          }
+        }, { quoted: m })
+        await conn.relayMessage(chat, msg.message, { messageId: msg.key.id })
+      })(), 45000)
+      return
+    } catch (e) {
+      console.error('[sg] carosello nativo fallito, uso le immagini singole:', e.message)
+    }
   }
   await conn.sendMessage(chat, { text: intro }, { quoted: m })
   for (const it of items) {
@@ -1236,9 +1365,10 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
     const slides = buildStatusSlides(game, jid, player, capitalOf())
     const items = []
     for (const s of slides) {
-      items.push({ buffer: await renderSlide(s), body: `*${s.title}*\n${s.sub || ''}\n\n` + s.lines.map(([k, v]) => `${k}: ${v}`).join('\n') })
+      items.push({ buffer: slideCanvas(s), body: `*${s.title}*\n${s.sub || ''}\n\n` + s.lines.map(([k, v]) => `${k}: ${v}`).join('\n') })
     }
-    return sendCarousel(conn, m, items, `🎖️ ${tag(jid)} · il tuo impero`, `${p}sg stato`)
+    await sendCarousel(conn, m, items, `🎖️ ${tag(jid)} · il tuo impero`, `${p}sg stato`)
+    return conn.sendMessage(chat, { react: { text: '✅', key: m.key } }).catch(() => {})
   }
 
   if (sub === 'truppe') {

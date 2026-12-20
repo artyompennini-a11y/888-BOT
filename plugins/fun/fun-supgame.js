@@ -900,13 +900,164 @@ const THEMES = { impero: '#6b5a1f', terra: '#3d5a35', aria: '#35557a', mare: '#1
 const WHITE = [233, 238, 243]
 const GOLD = [201, 162, 39]
 
-function drawIcon(cv, key, cx, cy, bg) {
+const FLAG_STRIPES = {
+  irlanda: ['v', ['#169b62', '#ffffff', '#ff883e']],
+  francia: ['v', ['#0055a4', '#ffffff', '#ef4135']],
+  spagna: ['h', ['#aa151b', '#f1bf00', '#aa151b'], [1, 2, 1]],
+  portogallo: ['v', ['#006600', '#ff0000'], [2, 3]],
+  italia: ['v', ['#009246', '#ffffff', '#ce2b37']],
+  germania: ['h', ['#000000', '#dd0000', '#ffce00']],
+  belgio: ['v', ['#000000', '#fae042', '#ed2939']],
+  paesibassi: ['h', ['#ae1c28', '#ffffff', '#21468b']],
+  lussemburgo: ['h', ['#ed2939', '#ffffff', '#00a1de']],
+  austria: ['h', ['#ed2939', '#ffffff', '#ed2939']],
+  ungheria: ['h', ['#ce2939', '#ffffff', '#477050']],
+  slovacchia: ['h', ['#ffffff', '#0b4ea2', '#ee1c25']],
+  polonia: ['h', ['#ffffff', '#dc143c']],
+  estonia: ['h', ['#0072ce', '#000000', '#ffffff']],
+  lettonia: ['h', ['#9e3039', '#ffffff', '#9e3039'], [2, 1, 2]],
+  lituania: ['h', ['#fdb913', '#006a44', '#c1272d']],
+  bielorussia: ['h', ['#c8313e', '#4aa657'], [2, 1]],
+  ucraina: ['h', ['#0057b7', '#ffd700']],
+  moldavia: ['v', ['#0046ae', '#ffd200', '#cc092f']],
+  romania: ['v', ['#002b7f', '#fcd116', '#ce1126']],
+  bulgaria: ['h', ['#ffffff', '#00966e', '#d62612']],
+  serbia: ['h', ['#c6363c', '#0c4076', '#ffffff']],
+  croazia: ['h', ['#ff0000', '#ffffff', '#171796']],
+  slovenia: ['h', ['#ffffff', '#005da4', '#ed1c24']],
+  russia: ['h', ['#ffffff', '#0039a6', '#d52b1e']]
+}
+
+const FLAG_NORDIC = {
+  danimarca: ['#c8102e', '#ffffff', null],
+  norvegia: ['#ba0c2f', '#ffffff', '#00205b'],
+  svezia: ['#006aa7', '#fecc00', null],
+  finlandia: ['#ffffff', '#003580', null],
+  islanda: ['#02529c', '#ffffff', '#dc1e35']
+}
+
+function paintFlag(f, key, w, h) {
+  const col = hexRgb
+  const poly = (pts, c) => f.polygon([pts], c)
+  const star = (cx, cy, ro, ri, c) => {
+    const pts = []
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? ri : ro
+      const a = -Math.PI / 2 + (i * Math.PI) / 5
+      pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)])
+    }
+    poly(pts, c)
+  }
+  const S = FLAG_STRIPES[key]
+  const N = FLAG_NORDIC[key]
+
+  if (S) {
+    const [dir, cols, wts] = S
+    const weights = wts || cols.map(() => 1)
+    const tot = weights.reduce((a, b) => a + b, 0)
+    let acc = 0
+    cols.forEach((c, i) => {
+      const a = Math.round((acc / tot) * (dir === 'h' ? h : w))
+      acc += weights[i]
+      const b = Math.round((acc / tot) * (dir === 'h' ? h : w))
+      if (dir === 'h') f.rect(0, a, w, b - a, col(c))
+      else f.rect(a, 0, b - a, h, col(c))
+    })
+    if (key === 'portogallo') f.circle(Math.round(w * 0.4), Math.round(h / 2), Math.round(h * 0.18), col('#ffe000'), col('#ff0000'))
+    if (key === 'bielorussia') f.rect(0, 0, Math.round(w * 0.1), h, col('#ffffff'))
+  } else if (N) {
+    const [bg, cross, inner] = N
+    f.rect(0, 0, w, h, col(bg))
+    const cx = Math.round(w * 0.36)
+    const t = Math.round(h * (inner ? 0.28 : 0.2))
+    f.rect(cx - t / 2, 0, t, h, col(cross))
+    f.rect(0, Math.round(h / 2 - t / 2), w, t, col(cross))
+    if (inner) {
+      const t2 = Math.round(h * 0.14)
+      f.rect(cx - t2 / 2, 0, t2, h, col(inner))
+      f.rect(0, Math.round(h / 2 - t2 / 2), w, t2, col(inner))
+    }
+  } else if (key === 'regnounito') {
+    f.rect(0, 0, w, h, col('#012169'))
+    const t = Math.round(h * 0.26)
+    const t2 = Math.round(h * 0.1)
+    poly([[0, 0], [t, 0], [w, h], [w - t, h]], col('#ffffff'))
+    poly([[w, 0], [w - t, 0], [0, h], [t, h]], col('#ffffff'))
+    poly([[0, 0], [t2, 0], [w, h], [w - t2, h]], col('#c8102e'))
+    poly([[w, 0], [w - t2, 0], [0, h], [t2, h]], col('#c8102e'))
+    f.rect(Math.round(w / 2 - h * 0.17), 0, Math.round(h * 0.34), h, col('#ffffff'))
+    f.rect(0, Math.round(h / 2 - h * 0.17), w, Math.round(h * 0.34), col('#ffffff'))
+    f.rect(Math.round(w / 2 - h * 0.1), 0, Math.round(h * 0.2), h, col('#c8102e'))
+    f.rect(0, Math.round(h / 2 - h * 0.1), w, Math.round(h * 0.2), col('#c8102e'))
+  } else if (key === 'svizzera') {
+    f.rect(0, 0, w, h, col('#da291c'))
+    f.rect(Math.round(w / 2 - h * 0.1), Math.round(h * 0.2), Math.round(h * 0.2), Math.round(h * 0.6), col('#ffffff'))
+    f.rect(Math.round(w / 2 - h * 0.3), Math.round(h / 2 - h * 0.1), Math.round(h * 0.6), Math.round(h * 0.2), col('#ffffff'))
+  } else if (key === 'cechia') {
+    f.rect(0, 0, w, h / 2, col('#ffffff'))
+    f.rect(0, Math.round(h / 2), w, Math.round(h / 2), col('#d7141a'))
+    poly([[0, 0], [w * 0.5, h / 2], [0, h]], col('#11457e'))
+  } else if (key === 'bosnia') {
+    f.rect(0, 0, w, h, col('#002395'))
+    poly([[w * 0.28, 0], [w * 0.74, 0], [w * 0.74, h]], col('#fecb00'))
+    for (let i = 0; i < 6; i++) star(w * (0.3 + i * 0.075), h * (0.06 + i * 0.16), 5, 2, col('#ffffff'))
+  } else if (key === 'montenegro') {
+    f.rect(0, 0, w, h, col('#d3ae3b'))
+    const b = Math.round(h * 0.06)
+    f.rect(b, b, w - 2 * b, h - 2 * b, col('#c40308'))
+    f.circle(Math.round(w / 2), Math.round(h / 2), Math.round(h * 0.16), col('#d3ae3b'))
+  } else if (key === 'macedoniadelnord') {
+    f.rect(0, 0, w, h, col('#d20000'))
+    const cx = w / 2
+    const cy = h / 2
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4
+      poly([[cx, cy], [cx + w * Math.cos(a - 0.1), cy + w * Math.sin(a - 0.1)], [cx + w * Math.cos(a + 0.1), cy + w * Math.sin(a + 0.1)]], col('#ffe600'))
+    }
+    f.circle(Math.round(cx), Math.round(cy), Math.round(h * 0.16), col('#ffe600'), col('#d20000'))
+  } else if (key === 'albania') {
+    f.rect(0, 0, w, h, col('#e41e20'))
+    poly([[w * 0.28, h * 0.28], [w * 0.5, h * 0.4], [w * 0.72, h * 0.28], [w * 0.62, h * 0.55], [w * 0.5, h * 0.8], [w * 0.38, h * 0.55]], col('#000000'))
+    f.circle(Math.round(w * 0.4), Math.round(h * 0.28), Math.round(h * 0.07), col('#000000'))
+    f.circle(Math.round(w * 0.6), Math.round(h * 0.28), Math.round(h * 0.07), col('#000000'))
+  } else if (key === 'grecia') {
+    for (let i = 0; i < 9; i++) f.rect(0, Math.round((i * h) / 9), w, Math.ceil(h / 9), col(i % 2 ? '#ffffff' : '#0d5eaf'))
+    const c = Math.round((h * 5) / 9)
+    f.rect(0, 0, c, c, col('#0d5eaf'))
+    f.rect(Math.round(c / 2 - c * 0.1), 0, Math.round(c * 0.2), c, col('#ffffff'))
+    f.rect(0, Math.round(c / 2 - c * 0.1), c, Math.round(c * 0.2), col('#ffffff'))
+  } else if (key === 'turchia') {
+    f.rect(0, 0, w, h, col('#e30a17'))
+    f.circle(Math.round(w * 0.38), Math.round(h / 2), Math.round(h * 0.25), col('#ffffff'))
+    f.circle(Math.round(w * 0.43), Math.round(h / 2), Math.round(h * 0.2), col('#e30a17'))
+    star(w * 0.58, h / 2, h * 0.12, h * 0.05, col('#ffffff'))
+  } else {
+    f.rect(0, 0, w, h, col('#39424f'))
+    star(w / 2, h / 2, h * 0.3, h * 0.12, col('#c9a227'))
+  }
+}
+
+function drawFlag(cv, key, x, y, w, h) {
+  const f = new Canvas(w, h, [255, 255, 255])
+  paintFlag(f, key, w, h)
+  cv.rect(x - 4, y - 4, w + 8, h + 8, [255, 255, 255])
+  for (let yy = 0; yy < h; yy++) {
+    for (let xx = 0; xx < w; xx++) {
+      const i = (yy * w + xx) * 3
+      cv.set(x + xx, y + yy, [f.d[i], f.d[i + 1], f.d[i + 2]])
+    }
+  }
+}
+
+function drawIcon(cv, key, cx, cy, bg, flag) {
   const W = WHITE
   const poly = (pts, col) => cv.polygon([pts], col)
   const wheel = (x, y, r) => { cv.circle(x, y, r, W, GOLD); cv.circle(x, y, Math.round(r / 2), bg) }
   const ships = { cacciatorpediniere: 1, incrociatore: 2, corazzata: 3 }
 
-  if (key === 'fanteria') {
+  if (key === 'impero' && flag) {
+    drawFlag(cv, flag, cx - 115, cy - 75, 230, 150)
+  } else if (key === 'fanteria') {
     cv.circle(cx, cy - 58, 16, W)
     cv.rect(cx - 20, cy - 84, 40, 12, W)
     cv.rect(cx - 22, cy - 38, 44, 70, W)
@@ -1012,40 +1163,32 @@ function drawIcon(cv, key, cx, cy, bg) {
   }
 }
 
-function slideCanvas({ key, theme, title, sub, lines }) {
+function slideCanvas({ key, flag, theme, title, sub }) {
   const W = 800
-  const rows = lines.slice(0, 8)
-  const H = 360 + rows.length * 40 + 24
+  const H = 480
   const cv = new Canvas(W, H, hexRgb('#121418'))
   const base = hexRgb(THEMES[theme] || '#243042')
-  for (let y = 0; y < 240; y++) {
-    const f = 1 - 0.55 * (y / 240)
+  for (let y = 0; y < 300; y++) {
+    const f = 1 - 0.55 * (y / 300)
     cv.rect(0, y, W, 1, [Math.round(base[0] * f), Math.round(base[1] * f), Math.round(base[2] * f)])
   }
   const bg = base.map((v) => Math.round(v * 0.7))
   cv.rect(0, 0, W, 8, GOLD)
-  drawIcon(cv, key, 400, 128, bg)
-  cv.text(String(title).slice(0, 26), 30, 262, 5, WHITE)
-  cv.text(String(sub || '').slice(0, 42), 30, 308, 3, hexRgb('#9aa3ad'))
-  rows.forEach(([k, v], i) => {
-    const y = 356 + i * 40
-    const label = String(k).replace(/[^\p{L}\p{N} ]/gu, '').trim()
-    const val = String(v).slice(0, 24)
-    cv.rect(30, y + 30, 740, 1, hexRgb('#2a313b'))
-    cv.text(label, 30, y, 3, hexRgb('#b9c0c8'))
-    cv.text(val, 770 - val.length * 18, y, 3, WHITE)
-  })
+  drawIcon(cv, key, 400, 150, bg, flag)
+  cv.text(String(title).slice(0, 25), 30, 328, 5, WHITE)
+  cv.text(String(sub || '').slice(0, 42), 30, 392, 3, hexRgb('#9aa3ad'))
+  cv.rect(30, 436, 120, 4, GOLD)
   return cv.png()
 }
 
 const UNIT_EMOJI = {}
 const BUILD_EMOJI = {}
 
-function buildStatusSlides(game, jid, player, capKey) {
+function buildStatusSlides(game, jid, player, capKey, p) {
   const keys = owned(game, jid)
   const res = resView(player)
   const slides = [{
-    key: 'impero', theme: 'impero', title: COUNTRY_MAP[capKey].name, sub: `Capitale · ${keys.length} ${keys.length === 1 ? 'territorio' : 'territori'}`,
+    key: 'impero', flag: capKey, theme: 'impero', title: COUNTRY_MAP[capKey].name, sub: `Capitale · ${keys.length} ${keys.length === 1 ? 'territorio' : 'territori'}`,
     lines: [...RES.map((r) => [`${RES_EMOJI[r]} ${r}`, res[r]]), ['⏩ Velocità', `${game.speed} h/min`]]
   }]
 
@@ -1084,58 +1227,120 @@ function buildStatusSlides(game, jid, player, capKey) {
     key: 'militare', theme: 'militare', title: 'Situazione militare', sub: 'Eserciti e diplomazia',
     lines: [['🪖 In addestramento', training], ['🚩 Eserciti in marcia', marching], ['⚔️ Guerre', wars], ['🤝 Alleanze', allies]]
   }
-  return [...slides.slice(0, 9), last]
+  const all = [...slides.slice(0, 9), last]
+  const capTroops = getTerritory(game, capKey).troops
+  for (const sl of all) {
+    if (sl.key === 'impero') sl.buttons = [qr('🔄 Aggiorna', `${p}sg stato`), qr('🗺️ Mappa', `${p}sg paesi`)]
+    else if (sl.key === 'militare') sl.buttons = [qr('🚩 Eserciti', `${p}sg eserciti`), qr('🏆 Classifica', `${p}sg classifica`)]
+    else if (UNITS[sl.key]) {
+      sl.buttons = [
+        qr('➕ Recluta 10', `${p}sg recluta ${sl.key} 10`),
+        capTroops[sl.key] ? qr('🚩 Muovi', `${p}sg muovi ${sl.key} ${capTroops[sl.key]}`) : qr('🪖 Altre unità', `${p}sg recluta`)
+      ]
+    } else sl.buttons = [qr('⬆️ Migliora', `${p}sg costruisci ${sl.key}`), qr('🏗️ Altri edifici', `${p}sg costruisci`)]
+  }
+  return all
 }
 
 const USE_NATIVE_CAROUSEL = true
 
 const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))])
 
-async function sendCarousel(conn, m, items, intro, buttonId) {
+const BIZ_NODES = [{
+  tag: 'biz',
+  attrs: {},
+  content: [{
+    tag: 'interactive',
+    attrs: { type: 'native_flow', v: '1' },
+    content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }]
+  }]
+}]
+
+const qr = (text, id) => ({ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: text, id }) })
+const selectBtn = (title, sections) => ({ name: 'single_select', buttonParamsJson: JSON.stringify({ title, sections }) })
+
+const chunk = (arr, n) => {
+  const out = []
+  for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n))
+  return out
+}
+
+const pnCache = new Map()
+const pnOf = (v) => {
+  const x = String(v || '')
+  return x.endsWith('@s.whatsapp.net') ? x.split('@')[0].split(':')[0] : null
+}
+
+async function realNumber(conn, chat, jid) {
+  const id = String(jid || '')
+  const user = id.split('@')[0].split(':')[0]
+  if (!id.endsWith('@lid')) return user
+  if (pnCache.has(id)) return pnCache.get(id)
+  let num = null
+  try { num = pnOf(await conn.signalRepository?.lidMapping?.getPNForLID?.(id)) } catch {}
+  if (!num) {
+    try {
+      const meta = await conn.groupMetadata(chat)
+      const part = (meta.participants || []).find((x) => x.id === id || x.lid === id)
+      num = pnOf(part?.phoneNumber) || pnOf(part?.jid) || pnOf(part?.pn)
+    } catch {}
+  }
+  if (!num) num = pnOf(conn.contacts?.[id]?.phoneNumber) || pnOf(conn.contacts?.[id]?.jid)
+  if (num) pnCache.set(id, num)
+  return num || user
+}
+
+async function relayNative(conn, m, build) {
+  const mod = await import('@whiskeysockets/baileys')
+  const B = mod.proto ? mod : mod.default
+  const IM = B.proto.Message.InteractiveMessage
+  const interactiveMessage = await build(B, IM)
+  const msg = B.generateWAMessageFromContent(m.chat, {
+    viewOnceMessage: {
+      message: {
+        messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
+        interactiveMessage
+      }
+    }
+  }, { quoted: m })
+  await conn.relayMessage(m.chat, msg.message, { messageId: msg.key.id, additionalNodes: BIZ_NODES })
+}
+
+async function sendButtons(conn, m, text, buttons, fallbackText) {
+  try {
+    await withTimeout(relayNative(conn, m, async (B, IM) => IM.create({
+      body: IM.Body.create({ text }),
+      footer: IM.Footer.create({ text: '888 BOT' }),
+      nativeFlowMessage: IM.NativeFlowMessage.create({ buttons })
+    })), 30000)
+    return true
+  } catch (e) {
+    console.error('[sg] pulsanti falliti:', e.message)
+    await conn.sendMessage(m.chat, { text: fallbackText || text }, { quoted: m })
+    return false
+  }
+}
+
+async function sendCarousel(conn, m, items, intro) {
   const chat = m.chat
   if (USE_NATIVE_CAROUSEL) {
     try {
-      await withTimeout((async () => {
-        const mod = await import('@whiskeysockets/baileys')
-        const B = mod.proto ? mod : mod.default
-        const { generateWAMessageFromContent, prepareWAMessageMedia, proto } = B
-        const IM = proto.Message.InteractiveMessage
+      await withTimeout(relayNative(conn, m, async (B, IM) => {
         const cards = await Promise.all(items.map(async (it) => {
-          const media = await prepareWAMessageMedia({ image: it.buffer }, { upload: conn.waUploadToServer })
+          const media = await B.prepareWAMessageMedia({ image: it.buffer }, { upload: conn.waUploadToServer })
           return {
             body: IM.Body.create({ text: it.body }),
             footer: IM.Footer.create({ text: '888 BOT' }),
             header: IM.Header.create({ hasMediaAttachment: true, imageMessage: media.imageMessage }),
-            nativeFlowMessage: IM.NativeFlowMessage.create({
-              buttons: [{ name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: '🔄 Aggiorna', id: buttonId }) }]
-            })
+            nativeFlowMessage: IM.NativeFlowMessage.create({ buttons: it.buttons || [] })
           }
         }))
-        const msg = generateWAMessageFromContent(chat, {
-          viewOnceMessage: {
-            message: {
-              messageContextInfo: { deviceListMetadata: {}, deviceListMetadataVersion: 2 },
-              interactiveMessage: IM.create({
-                body: IM.Body.create({ text: intro }),
-                footer: IM.Footer.create({ text: '888 BOT' }),
-                carouselMessage: IM.CarouselMessage.create({ cards, messageVersion: 1 })
-              })
-            }
-          }
-        }, { quoted: m })
-        await conn.relayMessage(chat, msg.message, {
-          messageId: msg.key.id,
-          additionalNodes: [{
-            tag: 'biz',
-            attrs: {},
-            content: [{
-              tag: 'interactive',
-              attrs: { type: 'native_flow', v: '1' },
-              content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }]
-            }]
-          }]
+        return IM.create({
+          body: IM.Body.create({ text: intro }),
+          footer: IM.Footer.create({ text: '888 BOT' }),
+          carouselMessage: IM.CarouselMessage.create({ cards, messageVersion: 1 })
         })
-      })(), 45000)
+      }), 45000)
       return
     } catch (e) {
       console.error('[sg] carosello nativo fallito, uso le immagini singole:', e.message)
@@ -1145,6 +1350,64 @@ async function sendCarousel(conn, m, items, intro, buttonId) {
   for (const it of items) {
     try { await conn.sendMessage(chat, { image: it.buffer, caption: it.body }) } catch (e) { console.error('[sg] invio slide fallito:', e.message) }
   }
+}
+
+function pickCountrySections(game, p) {
+  const free = COUNTRIES.filter((c) => !game.territories[norm(c[0])]?.owner)
+  return chunk(free, 10).map((list, i) => ({
+    title: `Paesi liberi ${i + 1}`,
+    rows: list.map(([name]) => ({
+      header: '',
+      title: name,
+      description: COUNTRY_MAP[norm(name)].landlocked ? 'Senza sbocco sul mare' : 'Con sbocco sul mare',
+      id: `${p}sg scegli ${name}`
+    }))
+  }))
+}
+
+function unitSections(game, capKey, p) {
+  const cap = getTerritory(game, capKey)
+  const byBranch = {}
+  for (const [k, u] of Object.entries(UNITS)) {
+    if (u.req && level(cap, u.req[0]) < u.req[1]) continue
+    ;(byBranch[u.branch] ||= []).push({
+      header: '',
+      title: u.name,
+      description: `⚔️${u.att} 🛡️${u.dif} · ${fmtRes(u.cost)}`.slice(0, 72),
+      id: `${p}sg recluta ${k} 10`
+    })
+  }
+  return Object.entries(byBranch).map(([b, rows]) => ({ title: `Unità di ${b}`, rows }))
+}
+
+function buildingSections(game, capKey, p) {
+  const cap = getTerritory(game, capKey)
+  const rows = []
+  for (const [k, b] of Object.entries(BUILDINGS)) {
+    const next = level(cap, k) + 1
+    if (next > MAX_LEVEL) continue
+    if (k === 'cantiere' && COUNTRY_MAP[capKey].landlocked) continue
+    const cost = Object.fromEntries(Object.entries(b.cost).map(([r, v]) => [r, v * next]))
+    rows.push({ header: '', title: b.name, description: `Liv. ${next} · ${fmtRes(cost)}`.slice(0, 72), id: `${p}sg costruisci ${k}` })
+  }
+  return rows.length ? [{ title: 'Edifici', rows }] : []
+}
+
+function moveSections(game, jid, capKey, unitsPart, p) {
+  const from = COUNTRY_MAP[capKey]
+  const list = COUNTRIES
+    .filter((c) => game.territories[norm(c[0])]?.owner !== jid)
+    .map((c) => ({ name: c[0], key: norm(c[0]), km: Math.round(distanceKm(from, COUNTRY_MAP[norm(c[0])])) }))
+    .sort((a, b) => a.km - b.km)
+    .slice(0, 20)
+  return chunk(list, 10).map((part, i) => ({
+    title: i === 0 ? 'Più vicini' : 'Più lontani',
+    rows: part.map((c) => {
+      const owner = game.territories[c.key]?.owner
+      const status = !owner ? 'libero' : allied(game, jid, owner) ? 'alleato' : atWar(game, jid, owner) ? 'in guerra' : 'occupato (serve guerra)'
+      return { header: '', title: c.name, description: `${c.km} km · ${status}`, id: `${p}sg muovi ${unitsPart} | ${c.name}` }
+    })
+  }))
 }
 
 function helpText(p) {
@@ -1184,6 +1447,10 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
   const p = usedPrefix || '.'
   const chat = m.chat
   const jid = m.sender
+  if (String(jid).endsWith('@lid')) {
+    const alt = pnOf(m.key?.participantAlt) || pnOf(m.key?.senderPn) || pnOf(m.senderPn)
+    if (alt) pnCache.set(jid, alt)
+  }
   const game = getGame(chat)
   const reply = (t, mentions = []) => conn.sendMessage(chat, { text: t, mentions }, { quoted: m })
   const canAdmin = Boolean(isAdmin || isOwner)
@@ -1210,14 +1477,28 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
     return { key: r.country.key }
   }
 
-  if (!sub || ['help', 'aiuto', 'menu'].includes(sub)) return reply(helpText(p))
+  if (!sub) {
+    const buttons = hasEmpire
+      ? [qr('🎖️ Il mio impero', `${p}sg stato`), qr('🗺️ Mappa', `${p}sg paesi`), qr('🏆 Classifica', `${p}sg classifica`)]
+      : [qr('🌍 Scegli il paese', `${p}sg paesi`)]
+    const intro = hasEmpire
+      ? `🎖️ *SUPREMACY 888*\nUsa i tasti qui sotto. Per tutti i comandi: ${p}sg help`
+      : `🎖️ *SUPREMACY 888*\nScegli una nazione e conquista l'Europa.\nTocca *Scegli il paese* per iniziare. Per tutti i comandi: ${p}sg help`
+    return sendButtons(conn, m, intro, buttons, helpText(p))
+  }
+  if (['help', 'aiuto', 'menu'].includes(sub)) return reply(helpText(p))
 
   if (sub === 'paesi' || sub === 'mappa') {
     await conn.sendMessage(chat, { react: { text: '🗺️', key: m.key } }).catch(() => {})
     try {
       const map = await buildMapImage(conn, game)
       const note = map.hasShapes ? '' : '\n(cartina dei confini non scaricata: mostro i punti sulle capitali)'
-      return conn.sendMessage(chat, { image: map.buffer, caption: `🗺️ ${map.taken}/${COUNTRIES.length} paesi occupati${note}` }, { quoted: m })
+      await conn.sendMessage(chat, { image: map.buffer, caption: `🗺️ ${map.taken}/${COUNTRIES.length} paesi occupati${note}` }, { quoted: m })
+      const sections = pickCountrySections(game, p)
+      if (!hasEmpire && sections.length) {
+        return sendButtons(conn, m, '🌍 *Scegli la tua nazione*\nTocca il pulsante qui sotto.', [selectBtn('🌍 Scegli il paese', sections)], `Usa ${p}sg scegli <paese>`)
+      }
+      return
     } catch (e) {
       console.error('[sg] mappa fallita:', e)
       const ids = Object.keys(game.players).filter((id) => owned(game, id).length)
@@ -1227,6 +1508,11 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
   }
 
   if (sub === 'lista') {
+    const sections = pickCountrySections(game, p)
+    if (!hasEmpire && sections.length) {
+      const free = sections.reduce((n, x) => n + x.rows.length, 0)
+      return sendButtons(conn, m, `🌍 *Paesi liberi:* ${free}/${COUNTRIES.length}\nTocca il pulsante e scegli la tua nazione.`, [selectBtn('🌍 Scegli il paese', sections)], `Usa ${p}sg scegli <paese>`)
+    }
     const perPage = 25
     const pages = Math.ceil(COUNTRIES.length / perPage)
     const page = Math.min(pages, Math.max(1, parseInt(tokens[0], 10) || 1))
@@ -1252,6 +1538,10 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
 
   if (sub === 'scegli') {
     if (hasEmpire) return reply(`❌ Hai già una nazione. Usa ${p}sg stato per vederla.`)
+    if (!arg) {
+      const sections = pickCountrySections(game, p)
+      if (sections.length) return sendButtons(conn, m, '🌍 *Scegli la tua nazione*\nTocca il pulsante qui sotto.', [selectBtn('🌍 Scegli il paese', sections)], `Usa ${p}sg scegli <paese>`)
+    }
     const { country, matches } = findCountry(arg)
     if (!country) return reply(matches?.length ? `❓ Intendevi: ${matches.slice(0, 8).join(', ')}?` : `❌ Paese non trovato. Usa ${p}sg paesi.`)
     const t = getTerritory(game, country.key)
@@ -1373,12 +1663,14 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
 
   if (sub === 'stato') {
     await conn.sendMessage(chat, { react: { text: '⏳', key: m.key } }).catch(() => {})
-    const slides = buildStatusSlides(game, jid, player, capitalOf())
-    const items = []
-    for (const s of slides) {
-      items.push({ buffer: slideCanvas(s), body: `*${s.title}*\n${s.sub || ''}\n\n` + s.lines.map(([k, v]) => `${k}: ${v}`).join('\n') })
-    }
-    await sendCarousel(conn, m, items, `🎖️ ${tag(jid)} · il tuo impero`, `${p}sg stato`)
+    const slides = buildStatusSlides(game, jid, player, capitalOf(), p)
+    const items = slides.map((sl) => ({
+      buffer: slideCanvas(sl),
+      body: `*${sl.title}*\n${sl.sub || ''}\n\n` + sl.lines.map(([k, v]) => `${k}: ${v}`).join('\n'),
+      buttons: sl.buttons
+    }))
+    const number = await realNumber(conn, chat, jid)
+    await sendCarousel(conn, m, items, `🎖️ +${number} · il tuo impero`)
     return conn.sendMessage(chat, { react: { text: '✅', key: m.key } }).catch(() => {})
   }
 
@@ -1414,6 +1706,11 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
   }
 
   if (sub === 'costruisci') {
+    if (!parts[0]) {
+      const sections = buildingSections(game, capitalOf(), p)
+      if (!sections.length) return reply('ℹ️ Tutti gli edifici sono al livello massimo.')
+      return sendButtons(conn, m, `🏗️ *Costruisci* (${COUNTRY_MAP[capitalOf()].name})\nTocca l'edificio da costruire o migliorare.`, [selectBtn('🏗️ Scegli l\'edificio', sections)], `Usa: ${p}sg costruisci <edificio>`)
+    }
     const bKey = findBuilding(parts[0])
     if (!bKey) return reply(`❌ Usa: ${p}sg costruisci <edificio> [| territorio]\nEdifici: ${Object.keys(BUILDINGS).join(', ')}`)
     const where = resolveTerritory(parts[1])
@@ -1438,6 +1735,10 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
   }
 
   if (sub === 'recluta') {
+    if (!parts[0]) {
+      const sections = unitSections(game, capitalOf(), p)
+      return sendButtons(conn, m, `🪖 *Recluta unità* (${COUNTRY_MAP[capitalOf()].name})\nOgni tocco addestra 10 unità. Per altre quantità: ${p}sg recluta <unità> <quantità>`, [selectBtn('🪖 Scegli l\'unità', sections)], `Usa: ${p}sg recluta <unità> <quantità>`)
+    }
     const words = parts[0].split(/\s+/).filter(Boolean)
     const n = parseInt(words.pop(), 10)
     const unitKey = findUnit(words.join(' '))
@@ -1485,7 +1786,7 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
 
   if (sub === 'muovi' || sub === 'attacca') {
     const [unitsPart, destPart, originPart] = parts
-    if (!unitsPart || !destPart) return reply(`❌ Usa: ${p}sg muovi fanteria 10, cavalleria 5 | Francia\nOppure: ${p}sg muovi fanteria 10 | Francia | Germania`)
+    if (!unitsPart) return reply(`❌ Usa: ${p}sg muovi fanteria 10, cavalleria 5 | Francia\nOppure: ${p}sg muovi fanteria 10 | Francia | Germania`)
 
     const units = {}
     for (const item of unitsPart.split(',').map((s) => s.trim()).filter(Boolean)) {
@@ -1494,6 +1795,11 @@ const handler = async (m, { conn, text, usedPrefix, isAdmin, isOwner }) => {
       const key = findUnit(words.join(' '))
       if (!key || !Number.isFinite(n) || n < 1) return reply(`❌ Unità non valida: "${item}". Esempio: fanteria 10`)
       units[key] = (units[key] || 0) + n
+    }
+
+    if (!destPart) {
+      const sections = moveSections(game, jid, capitalOf(), unitsPart, p)
+      return sendButtons(conn, m, `🚩 *Dove invio* ${fmtUnits(units)}?\nScegli la destinazione (distanze dalla tua capitale).`, [selectBtn('📍 Scegli destinazione', sections)], `Usa: ${p}sg muovi ${unitsPart} | <paese>`)
     }
 
     const dest = findCountry(destPart)

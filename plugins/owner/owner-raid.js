@@ -12,8 +12,8 @@ const handler = async (m, { conn, args }) => {
 
     const spamText =
 `*TUTTI QUI*:
-https://chat.whatsapp.com/JI8PRoc18Fv1lpT94XJgd8
-https://chat.whatsapp.com/F7kkULKYEeJAsydfNlx1WM
+https://chat.whatsapp.com/DMJ5pQnbhCSFeWGRFGsLOI
+
 `;
 
     const sleep = ms => new Promise(res => setTimeout(res, ms));

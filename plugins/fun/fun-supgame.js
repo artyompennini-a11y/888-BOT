@@ -1087,7 +1087,7 @@ function buildStatusSlides(game, jid, player, capKey) {
   return [...slides.slice(0, 9), last]
 }
 
-const USE_NATIVE_CAROUSEL = false
+const USE_NATIVE_CAROUSEL = true
 
 const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))])
 
@@ -1123,7 +1123,18 @@ async function sendCarousel(conn, m, items, intro, buttonId) {
             }
           }
         }, { quoted: m })
-        await conn.relayMessage(chat, msg.message, { messageId: msg.key.id })
+        await conn.relayMessage(chat, msg.message, {
+          messageId: msg.key.id,
+          additionalNodes: [{
+            tag: 'biz',
+            attrs: {},
+            content: [{
+              tag: 'interactive',
+              attrs: { type: 'native_flow', v: '1' },
+              content: [{ tag: 'native_flow', attrs: { v: '9', name: 'mixed' } }]
+            }]
+          }]
+        })
       })(), 45000)
       return
     } catch (e) {

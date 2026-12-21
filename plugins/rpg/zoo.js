@@ -1,4 +1,3 @@
-
 //PLUGIN BY PUNISHER 
 
 import { screenshot, browserlessAvailable } from '../../lib/browserless.js'
@@ -10,24 +9,43 @@ const OFFER_EVERY = 60 * 60 * 1000
 const PAY_EVERY = 60 * 60 * 1000
 
 const RARITA = {
-  normale:     { nome: 'Normale',     emoji: '⚪', prezzo: 500,    rendita: 12,   peso: 60, scorte: 10, colore: '#9e9e9e' },
-  raro:        { nome: 'Raro',        emoji: '🔵', prezzo: 2000,   rendita: 50,   peso: 25, scorte: 5,  colore: '#2196f3' },
-  epico:       { nome: 'Epico',       emoji: '🟣', prezzo: 8000,   rendita: 190,  peso: 10, scorte: 3,  colore: '#9c27b0' },
-  mitico:      { nome: 'Mitico',      emoji: '🟠', prezzo: 30000,  rendita: 700,  peso: 4,  scorte: 2,  colore: '#ff9800' },
-  leggendario: { nome: 'Leggendario', emoji: '🟡', prezzo: 120000, rendita: 2800, peso: 1,  scorte: 1,  colore: '#ffc107' }
+  normale:     { nome: 'Normale',     emoji: '⚪', prezzo: 500,    rendita: 25,   peso: 60, scorte: 10, colore: '#9e9e9e' },
+  raro:        { nome: 'Raro',        emoji: '🔵', prezzo: 2000,   rendita: 100,  peso: 25, scorte: 5,  colore: '#2196f3' },
+  epico:       { nome: 'Epico',       emoji: '🟣', prezzo: 8000,   rendita: 400,  peso: 10, scorte: 3,  colore: '#9c27b0' },
+  mitico:      { nome: 'Mitico',      emoji: '🟠', prezzo: 30000,  rendita: 1500, peso: 4,  scorte: 2,  colore: '#ff9800' },
+  leggendario: { nome: 'Leggendario', emoji: '🟡', prezzo: 120000, rendita: 6000, peso: 1,  scorte: 1,  colore: '#ffc107' }
 }
 
 const ANIMALI = [
   { nome: 'Gallina', emoji: '🐔', r: 'normale' },
   { nome: 'Maiale', emoji: '🐖', r: 'normale' },
   { nome: 'Pecora', emoji: '🐑', r: 'normale' },
+  { nome: 'Mucca', emoji: '🐄', r: 'normale' },
+  { nome: 'Capra', emoji: '🐐', r: 'normale' },
+  { nome: 'Coniglio', emoji: '🐇', r: 'normale' },
+  { nome: 'Anatra', emoji: '🦆', r: 'normale' },
   { nome: 'Volpe', emoji: '🦊', r: 'raro' },
   { nome: 'Lupo', emoji: '🐺', r: 'raro' },
+  { nome: 'Cervo', emoji: '🦌', r: 'raro' },
+  { nome: 'Orso', emoji: '🐻', r: 'raro' },
+  { nome: 'Cavallo', emoji: '🐎', r: 'raro' },
+  { nome: 'Gufo', emoji: '🦉', r: 'raro' },
+  { nome: 'Panda', emoji: '🐼', r: 'raro' },
   { nome: 'Tigre', emoji: '🐅', r: 'epico' },
   { nome: 'Unicorno', emoji: '🦄', r: 'epico' },
+  { nome: 'Leone', emoji: '🦁', r: 'epico' },
+  { nome: 'Elefante', emoji: '🐘', r: 'epico' },
+  { nome: 'Leopardo', emoji: '🐆', r: 'epico' },
+  { nome: 'Cigno Nero', emoji: '🦢', r: 'epico' },
   { nome: 'Fenice', emoji: '🐦‍🔥', r: 'mitico' },
   { nome: 'Grifone', emoji: '🦅', r: 'mitico' },
-  { nome: 'Drago Ancestrale', emoji: '🐉', r: 'leggendario' }
+  { nome: 'Basilisco', emoji: '🐍', r: 'mitico' },
+  { nome: 'Mammut', emoji: '🦣', r: 'mitico' },
+  { nome: 'Kraken', emoji: '🐙', r: 'mitico' },
+  { nome: 'Drago Ancestrale', emoji: '🐉', r: 'leggendario' },
+  { nome: 'Leviatano', emoji: '🐋', r: 'leggendario' },
+  { nome: 'T-Rex', emoji: '🦖', r: 'leggendario' },
+  { nome: 'Drago Celeste', emoji: '🐲', r: 'leggendario' }
 ]
 
 const fmt = n => Number(n).toLocaleString('it-IT')

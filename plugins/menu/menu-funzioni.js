@@ -13,7 +13,8 @@ let handler = async (m, { conn, usedPrefix, isOwner, isROwner }) => {
     antivoip, antitrava, antiArab, antiLink, antilinkig, antilinktg,
     antimedia, antispam, antitoxic, antiBot, antioneview,
     antigore, reazioni, bestemmiometro, ai, vocali, logrichieste,
-    slowmode, antinuke, antiraid, antiraidlink, antiflood, antighost
+    slowmode, antinuke, antiraid, antiraidlink, antiflood, antighost,
+    antizoo
   } = chat
 
   const { antiprivato, soloCreatore, read, anticall } = bot
@@ -55,6 +56,7 @@ Stato pannello: Moduli di Sicurezza
 • [${s(reazioni)}] ${p}reazioni
 • [${s(bestemmiometro)}] ${p}bestemmiometro
 • [${s(logrichieste)}] ${p}logrichieste
+• [${s(antizoo)}] ${p}antizoo
 
 🚫 *Moduli di Protezione (ANTI)*
 • [${s(antinuke)}] ${p}antinuke

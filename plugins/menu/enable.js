@@ -266,7 +266,6 @@ switch (optionName) {
       chat.slowmode = isEnabling;
       break;
 
-
     case "bestemmiometro":
       if (m.isGroup) {
         if (!isAdmin && !isOwner && !isROwner) {
@@ -389,6 +388,17 @@ switch (optionName) {
       }
       chat.antifake = isEnabling;
       break;
+
+    case "antizoo":
+      if (m.isGroup) {
+        if (!isAdmin && !isOwner && !isROwner) {
+          global.dfail('admin', m, conn)
+          throw false
+        }
+      }
+      chat.antizoo = isEnabling;
+      break;
+
 // ---------- MODULI OWNER ----------
     case "antiprivato":
       if (!isOwner && !isROwner) {

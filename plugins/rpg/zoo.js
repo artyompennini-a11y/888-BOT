@@ -55,6 +55,8 @@ let handler = async (m, { conn, command, args }) => {
   const chat = global.db.data.chats[m.chat]
   user.animals = user.animals || []
 
+  if (chat?.antizoo) return m.reply('🐾 Lo zoo è disattivato in questo gruppo')
+
   if (/^offerta$/i.test(command)) {
     if (!chat.zooOffer) return m.reply('🐾 Nessun animale in vendita ora, aspetta la prossima offerta')
     return inviaOfferta(conn, m.chat, chat.zooOffer)
@@ -275,6 +277,7 @@ global.zooTimers = [
     for (const jid of Object.keys(global.db.data.chats)) {
       if (!jid.endsWith('@g.us')) continue
       const chat = global.db.data.chats[jid]
+      if (chat.antizoo) continue
       chat.zooOffer = estraiAnimale()
       try { await inviaOfferta(conn, jid, chat.zooOffer) } catch (e) { console.error(e) }
     }

@@ -8,31 +8,49 @@ const DURATE = {
   '30g': 2592000,
 };
 
-const handler = async (m, { conn, args, command }) => {
-  const isUnpin = ['unpin', 'defissa'].includes(command.toLowerCase());
-  const isUnpinAll = ['unpinall', 'defissatutti'].includes(command.toLowerCase());
-  const isFinalPin = command === 'pinfinal';
-  const isPin = !isUnpin && !isFinalPin && !isUnpinAll;
+// Messaggi fissati dal bot (si azzera al riavvio), serve per .unpinall
+const fissati = new Map();
 
-  if (isUnpin) {
+// Chiave del messaggio a cui si sta rispondendo
+function chiaveQuotata(m) {
+  const ctx = m.msg?.contextInfo;
+  const id = ctx?.stanzaId || m.quoted?.id;
+  if (!id) return null;
+
+  const key = { remoteJid: m.chat, id, fromMe: m.quoted.fromMe || false };
+  const participant = ctx?.participant || m.quoted.sender;
+  if (participant) key.participant = participant;
+  return key;
+}
+
+const handler = async (m, { conn, args, command }) => {
+  const cmd = command.toLowerCase();
+
+  if (['unpinall', 'defissatutti'].includes(cmd)) {
+    const lista = fissati.get(m.chat);
+    if (!lista?.size) return m.reply('𝐍𝐞𝐬𝐬𝐮𝐧 𝐦𝐞𝐬𝐬𝐚𝐠𝐠𝐢𝐨 𝐝𝐚 𝐝𝐞𝐟𝐢𝐬𝐬𝐚𝐫𝐞');
+
+    try {
+      for (const [id, key] of lista) {
+        await conn.sendMessage(m.chat, { pin: key, type: 2 });
+        lista.delete(id);
+      }
+      return m.reply('✅ 𝐌𝐞𝐬𝐬𝐚𝐠𝐠𝐢 𝐝𝐞𝐟𝐢𝐬𝐬𝐚𝐭𝐢');
+    } catch (e) {
+      console.error('Errore durante unpinall:', e);
+      return m.reply(`${global.errore}`);
+    }
+  }
+
+  if (['unpin', 'defissa'].includes(cmd)) {
     if (!m.quoted) return m.reply('𝐑𝐢𝐬𝐩𝐨𝐧𝐝𝐢 𝐚𝐥 𝐦𝐞𝐬𝐬𝐚𝐠𝐠𝐢𝐨 𝐝𝐚 𝐝𝐞𝐟𝐢𝐬𝐬𝐚𝐫𝐞');
 
-    let key = null;
-
-    if (m.quoted.key) {
-      key = m.quoted.key;
-    } else if (m.quoted.id) {
-      key = {
-        id: m.quoted.id,
-        fromMe: m.quoted.fromMe || false,
-        remoteJid: m.chat
-      };
-    }
-
+    const key = chiaveQuotata(m);
     if (!key) return m.reply(`${global.errore}`);
 
     try {
-      await conn.sendMessage(m.chat, { pin: { type: 2, key } });
+      await conn.sendMessage(m.chat, { pin: key, type: 2 });
+      fissati.get(m.chat)?.delete(key.id);
       return m.reply('✅ 𝐌𝐞𝐬𝐬𝐚𝐠𝐠𝐢𝐨 𝐝𝐞𝐟𝐢𝐬𝐬𝐚𝐭𝐨 𝐜𝐨𝐧 𝐬𝐮𝐜𝐜𝐞𝐬𝐬𝐨');
     } catch (e) {
       console.error('Errore durante lo sblocco:', e);
@@ -40,24 +58,26 @@ const handler = async (m, { conn, args, command }) => {
     }
   }
 
-  if (isFinalPin) {
+  if (cmd === 'pinfinal') {
     const [secondsRaw, base64Key] = args;
     const seconds = parseInt(secondsRaw);
     let key;
 
     try {
-      if (isNaN(seconds)) throw new Error('Durata non valida.');
+      if (!Object.values(DURATE).includes(seconds)) throw new Error('Durata non valida.');
       if (!base64Key) throw new Error('Chiave del messaggio mancante (Base64).');
-      const keyString = Buffer.from(base64Key, 'base64').toString('utf8');
-      key = JSON.parse(keyString);
+      key = JSON.parse(Buffer.from(base64Key, 'base64').toString('utf8'));
+      if (key.remoteJid !== m.chat) throw new Error('Chiave di un\'altra chat.');
     } catch (e) {
       console.error('Errore nella decodifica della chiave o durata non valida:', e);
       return m.reply(`${global.errore}`);
     }
 
     try {
-      await conn.sendMessage(m.chat, { pin: { type: 1, time: seconds, key } });
-      const label = Object.entries(DURATE).find(([, s]) => s === seconds)?.[0] || `${seconds}s`;
+      await conn.sendMessage(m.chat, { pin: key, type: 1, time: seconds });
+      if (!fissati.has(m.chat)) fissati.set(m.chat, new Map());
+      fissati.get(m.chat).set(key.id, key);
+      const label = Object.entries(DURATE).find(([, s]) => s === seconds)[0];
       return m.reply(`📌 𝐌𝐞𝐬𝐬𝐚𝐠𝐠𝐢𝐨 𝐟𝐢𝐬𝐬𝐚𝐭𝐨 𝐩𝐞𝐫 ${label}.`);
     } catch (e) {
       console.error('Errore durante il pin finale:', e);
@@ -65,54 +85,31 @@ const handler = async (m, { conn, args, command }) => {
     }
   }
 
-  if (isPin) {
-    const text = args.join(' ');
+  // .pin / .fissa
+  const text = args.join(' ');
 
-    if (m.quoted && !text) {
-      let quotedKey = null;
-
-      if (m.quoted.key) {
-        quotedKey = m.quoted.key;
-      } else if (m.quoted.id && m.quoted.sender) {
-        quotedKey = {
-          id: m.quoted.id,
-          fromMe: m.quoted.fromMe || false,
-          remoteJid: m.chat,
-          participant: m.quoted.sender
-        };
-      } else if (m.quoted.id) {
-        quotedKey = {
-          id: m.quoted.id,
-          fromMe: m.quoted.fromMe || false,
-          remoteJid: m.chat
-        };
-      }
-
-      if (!quotedKey) return m.reply(`${global.errore}`);
-
-      return await inviaBottoniDurata(conn, m.chat, quotedKey);
-    }
-
-    if (text) {
-      try {
-        const sent = await conn.sendMessage(m.chat, { text }, { quoted: m });
-        if (!sent || !sent.key) throw new Error('Impossibile ottenere la chiave del messaggio inviato.');
-        return await inviaBottoniDurata(conn, m.chat, sent.key);
-      } catch (e) {
-        console.error('Errore durante l\'invio del messaggio:', e);
-        return m.reply(`${global.errore}`);
-      }
-    }
-
-    return m.reply('𝐑𝐢𝐬𝐩𝐨𝐧𝐝𝐢 𝐚𝐝 𝐮𝐧 𝐦𝐞𝐬𝐬𝐚𝐠𝐠𝐢𝐨 𝐨 𝐬𝐜𝐫𝐢𝐯𝐢𝐥𝐨 𝐩𝐞𝐫 𝐟𝐢𝐬𝐬𝐚𝐫𝐥𝐨');
+  if (m.quoted && !text) {
+    const key = chiaveQuotata(m);
+    if (!key) return m.reply(`${global.errore}`);
+    return inviaBottoniDurata(conn, m.chat, key);
   }
+
+  if (text) {
+    try {
+      const sent = await conn.sendMessage(m.chat, { text }, { quoted: m });
+      if (!sent?.key) throw new Error('Impossibile ottenere la chiave del messaggio inviato.');
+      return inviaBottoniDurata(conn, m.chat, sent.key);
+    } catch (e) {
+      console.error('Errore durante l\'invio del messaggio:', e);
+      return m.reply(`${global.errore}`);
+    }
+  }
+
+  return m.reply('𝐑𝐢𝐬𝐩𝐨𝐧𝐝𝐢 𝐚𝐝 𝐮𝐧 𝐦𝐞𝐬𝐬𝐚𝐠𝐠𝐢𝐨 𝐨 𝐬𝐜𝐫𝐢𝐯𝐢𝐥𝐨 𝐩𝐞𝐫 𝐟𝐢𝐬𝐬𝐚𝐫𝐥𝐨');
 };
 
 async function inviaBottoniDurata(conn, chat, key) {
-  if (!key) return;
-
-  const keyString = JSON.stringify(key);
-  const base64Key = Buffer.from(keyString).toString('base64');
+  const base64Key = Buffer.from(JSON.stringify(key)).toString('base64');
 
   const buttons = Object.entries(DURATE).map(([label, seconds]) => ({
     buttonId: `.pinfinal ${seconds} ${base64Key}`,

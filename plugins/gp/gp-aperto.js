@@ -4,14 +4,14 @@ const MESSAGE = "« 🔓 »  *GRUPPO APERTO*\n\n> *Il silenzio è rotto. La paro
 
 const BUTTONS = [
   {
-    buttonId: '.chiuso',
+    buttonId: '.chiudi',
     buttonText: { displayText: '🔒 𝐂𝐡𝐢𝐮𝐝𝐢 𝐆𝐫𝐮𝐩𝐩𝐨' },
     type: 1
   }
 ]
 
 let handler = async (m, { conn }) => {
-  // Reazione e cambio impostazioni in parallelo, senza aspettare la reazione
+  
   conn.sendMessage(m.chat, { react: { text: '🔓', key: m.key } }).catch(() => {})
   const update = conn.groupSettingUpdate(m.chat, 'not_announcement')
 

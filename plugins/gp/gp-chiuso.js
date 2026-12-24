@@ -11,7 +11,7 @@ const BUTTONS = [
 ]
 
 let handler = async (m, { conn }) => {
-  // Reazione e cambio impostazioni in parallelo, senza aspettare la reazione
+  
   conn.sendMessage(m.chat, { react: { text: '🔒', key: m.key } }).catch(() => {})
   const update = conn.groupSettingUpdate(m.chat, 'announcement')
 

@@ -8,10 +8,8 @@ const DURATE = {
   '30g': 2592000,
 };
 
-// Messaggi fissati dal bot (si azzera al riavvio), serve per .unpinall
 const fissati = new Map();
 
-// Chiave del messaggio a cui si sta rispondendo
 function chiaveQuotata(m) {
   const ctx = m.msg?.contextInfo;
   const id = ctx?.stanzaId || m.quoted?.id;
@@ -85,7 +83,6 @@ const handler = async (m, { conn, args, command }) => {
     }
   }
 
-  // .pin / .fissa
   const text = args.join(' ');
 
   if (m.quoted && !text) {

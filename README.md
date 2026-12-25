@@ -1,4 +1,4 @@
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:3da5ff,50:7a7bff,100:b04dff&height=120&section=header&text=&fontColor=3da5ff&fontSize=0&animation=&fontAlignY=35" width="100%"/>
+<img src="https://capsule-render.vercel.app/api?type=venom&color=0:3da5ff,50:7a7bff,100:b04dff&height=200&section=header&text=888%20BOT&fontSize=70&fontColor=ffffff&stroke=3da5ff&strokeWidth=1&animation=fadeIn" width="100%"/>
 
 <h1 align="center">
   <a href="https://git.io/typing-svg">
